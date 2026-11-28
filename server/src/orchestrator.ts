@@ -628,6 +628,9 @@ export class Orchestrator {
       case 'executed':
         this.onExecuted(message as ComfyExecutedMessage);
         break;
+      case 'progress_state':
+        this.onProgressState(message.data);
+        break;
       case 'execution_success':
         this.finishPrompt(
           (message.data as { prompt_id?: string } | undefined)?.prompt_id,
@@ -712,6 +715,17 @@ export class Orchestrator {
 
     if (!this.state.job) return;
     const tracked = promptId ? this.tracked.get(promptId) : undefined;
+    /*
+     * The node before this one has finished. ComfyUI reports a node's end only
+     * when it has an output to show, so counting only those left "nodes done"
+     * at the handful of save and preview nodes — 2 of 119 with a run nearly
+     * over, which reads as stuck at the start.
+     */
+    const previous = this.state.job.nodeId;
+    if (tracked && previous && previous !== node && tracked.nodeIds.has(previous)) {
+      tracked.executed.add(previous);
+      if (promptId) this.updateGraphProgress(promptId);
+    }
     this.state.job.nodeId = node;
     this.state.job.nodeTitle = tracked?.nodeTitles.get(node) ?? node;
     this.monitor.record('node', this.state.job.nodeTitle, undefined, promptId ?? null);
@@ -723,6 +737,33 @@ export class Orchestrator {
     this.nodeStartedAt = Date.now();
     this.updateStats();
     this.pushState(true);
+  }
+
+  /**
+   * Current ComfyUI's summary of every node in the run, sent as each starts,
+   * steps and finishes. Read for the nodes it says are finished — the count
+   * the panel shows — by the same ids the prompt was sent with.
+   */
+  private onProgressState(data: unknown): void {
+    const { prompt_id: promptId, nodes } = (data ?? {}) as {
+      prompt_id?: string;
+      nodes?: Record<string, { state?: string; node_id?: string }>;
+    };
+    const tracked = promptId ? this.tracked.get(promptId) : undefined;
+    if (!tracked || !nodes || typeof nodes !== 'object') return;
+    let changed = false;
+    for (const [key, entry] of Object.entries(nodes)) {
+      const nodeId = entry?.node_id ?? key;
+      if (entry?.state !== 'finished' || !tracked.nodeIds.has(nodeId)) continue;
+      if (!tracked.executed.has(nodeId)) {
+        tracked.executed.add(nodeId);
+        changed = true;
+      }
+    }
+    if (changed && promptId) {
+      this.updateGraphProgress(promptId);
+      this.pushState();
+    }
   }
 
   private onProgress(message: ComfyProgressMessage): void {

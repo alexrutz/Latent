@@ -615,6 +615,9 @@ describe('generation statistics', () => {
       );
 
       const stats = timed.data.job!.stats;
+      // The loaders and encoders before the sampler count as done once it is
+      // running, not only the nodes with an output to show.
+      expect(stats.nodesDone).toBeGreaterThan(0);
       expect(stats.msPerStep).toBeGreaterThan(0);
       expect(stats.etaMs).toBeGreaterThanOrEqual(0);
       expect(stats.stepsRemaining).toBeGreaterThan(0);
