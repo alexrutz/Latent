@@ -479,10 +479,7 @@ function assignWidgets(
   }
   if (!Array.isArray(values)) return;
 
-  const specs = Object.entries({
-    ...(definition.input?.required ?? {}),
-    ...(definition.input?.optional ?? {}),
-  }).filter(([, spec]) => isWidgetInput(spec));
+  const specs = widgetSpecs(definition.input as InputSection | undefined);
 
   const withConnected = walkWidgets(specs, values, connected, true);
   const without = walkWidgets(specs, values, connected, false);
@@ -528,55 +525,94 @@ function walkWidgets(
   let index = 0;
   let short = 0;
 
-  for (const [name, spec] of specs) {
-    const linked = connected.has(name);
-    if (linked && !connectedHaveEntries) continue;
+  const walk = (list: [string, unknown][], prefix: string): void => {
+    for (const [own, spec] of list) {
+      const name = `${prefix}${own}`;
+      const linked = connected.has(name);
+      if (linked && !connectedHaveEntries) continue;
 
-    /*
-     * The positional list can be shorter than the node's declared widgets.
-     *
-     * It happens whenever a node keeps a widget its own JavaScript manages —
-     * the LoRA managers and the Ollama nodes both do — and the editor stores
-     * that value somewhere other than `widgets_values`. Stopping there left the
-     * remaining inputs out of the graph altogether, and ComfyUI rejects a
-     * prompt with a required input missing. The declared default is not
-     * necessarily what the user had, but it is a value, and the alternative is
-     * a workflow that cannot run at all.
-     */
-    if (index >= values.length) {
-      short += 1;
-      const fallback = declaredDefault(spec);
-      if (fallback !== undefined && !linked) assigned[name] = fallback;
-      continue;
-    }
-
-    const value = values[index];
-    index += 1;
-    // A connected widget's entry is consumed, not used: the link supplies it.
-    if (!linked) {
-      if (isWidgetValue(value)) assigned[name] = value;
-      else {
+      /*
+       * The positional list can be shorter than the node's declared widgets.
+       *
+       * It happens whenever a node keeps a widget its own JavaScript manages —
+       * the LoRA managers and the Ollama nodes both do — and the editor stores
+       * that value somewhere other than `widgets_values`. Stopping there left
+       * the remaining inputs out of the graph altogether, and ComfyUI rejects a
+       * prompt with a required input missing. The declared default is not
+       * necessarily what the user had, but it is a value, and the alternative
+       * is a workflow that cannot run at all.
+       */
+      if (index >= values.length) {
+        short += 1;
         const fallback = declaredDefault(spec);
-        if (fallback !== undefined) assigned[name] = fallback;
+        if (fallback !== undefined && !linked) assigned[name] = fallback;
+        continue;
+      }
+
+      const value = values[index];
+      index += 1;
+      // A connected widget's entry is consumed, not used: the link supplies it.
+      if (!linked) {
+        if (isWidgetValue(value)) assigned[name] = value;
+        else {
+          const fallback = declaredDefault(spec);
+          if (fallback !== undefined) assigned[name] = fallback;
+        }
+      }
+
+      /*
+       * A choice that brings settings of its own — ComfyUI's dynamic combo, as
+       * in RTX Video Super Resolution's "scale by multiplier" and its scale.
+       * The editor writes the choice and then the chosen option's own widgets,
+       * and ComfyUI reads them back as `resize_type` and `resize_type.scale`.
+       * Skipped as not-a-widget, it shifted every value after it one input
+       * along: the quality got "scale by multiplier", the strength the scale.
+       */
+      const chosen = dynamicOption(spec, assigned[name] ?? value);
+      if (chosen) {
+        walk(widgetSpecs(chosen), `${name}.`);
+        continue;
+      }
+
+      // The control that follows a seed: consume it so the next widget lines up.
+      const options = Array.isArray(spec)
+        ? (spec[1] as Record<string, unknown> | undefined)
+        : undefined;
+      const hasControl =
+        options?.control_after_generate === true || own === 'seed' || own === 'noise_seed';
+      if (
+        hasControl &&
+        typeof values[index] === 'string' &&
+        SEED_CONTROLS.has(values[index] as string)
+      ) {
+        index += 1;
       }
     }
-
-    // The control that follows a seed: consume it so the next widget lines up.
-    const options = Array.isArray(spec)
-      ? (spec[1] as Record<string, unknown> | undefined)
-      : undefined;
-    const hasControl =
-      options?.control_after_generate === true || name === 'seed' || name === 'noise_seed';
-    if (
-      hasControl &&
-      typeof values[index] === 'string' &&
-      SEED_CONTROLS.has(values[index] as string)
-    ) {
-      index += 1;
-    }
-  }
+  };
+  walk(specs, '');
 
   return { assigned, consumed: index, short };
+}
+
+/** ComfyUI's dynamic combo: a choice whose options each declare inputs of their own. */
+const DYNAMIC_COMBO = 'COMFY_DYNAMICCOMBO_V3';
+
+/** The inputs of the option a dynamic combo has chosen, or null for any other input. */
+function dynamicOption(spec: unknown, key: unknown): InputSection | null {
+  if (!Array.isArray(spec) || spec[0] !== DYNAMIC_COMBO) return null;
+  const options = (spec[1] as { options?: { key?: unknown; inputs?: InputSection }[] } | undefined)
+    ?.options;
+  const option = options?.find((candidate) => candidate.key === key) ?? options?.[0];
+  return option?.inputs ?? {};
+}
+
+type InputSection = { required?: Record<string, unknown>; optional?: Record<string, unknown> };
+
+/** A node's (or an option's) inputs that have an entry in the widget list, in order. */
+function widgetSpecs(section: InputSection | undefined): [string, unknown][] {
+  return Object.entries({ ...(section?.required ?? {}), ...(section?.optional ?? {}) }).filter(
+    ([, spec]) => isWidgetInput(spec),
+  );
 }
 
 /**
@@ -592,6 +628,15 @@ function declaredDefault(spec: unknown): WidgetValue | undefined {
 
   const declared = options?.default;
   if (isWidgetValue(declared)) return declared;
+  // A combo declared the V3 way, or a dynamic combo: its first choice.
+  if (type === 'COMBO' && Array.isArray(options?.options)) {
+    const first = (options.options as unknown[])[0];
+    return isWidgetValue(first) ? first : undefined;
+  }
+  if (type === DYNAMIC_COMBO && Array.isArray(options?.options)) {
+    const first = (options.options as { key?: unknown }[])[0]?.key;
+    return isWidgetValue(first) ? first : undefined;
+  }
 
   if (Array.isArray(type)) {
     const first = type[0];
@@ -616,7 +661,14 @@ function isWidgetInput(spec: unknown): boolean {
   // Declared as a socket only: it never had a widget, so it has no entry.
   if ((spec[1] as Record<string, unknown> | undefined)?.forceInput === true) return false;
   if (Array.isArray(type)) return true;
-  return type === 'INT' || type === 'FLOAT' || type === 'STRING' || type === 'BOOLEAN';
+  return (
+    type === 'INT' ||
+    type === 'FLOAT' ||
+    type === 'STRING' ||
+    type === 'BOOLEAN' ||
+    type === 'COMBO' ||
+    type === DYNAMIC_COMBO
+  );
 }
 
 function isWidgetValue(value: unknown): value is WidgetValue {

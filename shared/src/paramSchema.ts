@@ -42,6 +42,16 @@ function isWidgetValue(value: unknown): value is WidgetValue {
 }
 
 function specType(spec: InputSpec | undefined): string | ComboChoices | undefined {
+  /*
+   * A combo declared the newer way — `["COMBO", { options: [...] }]`, as every
+   * node written against ComfyUI's V3 API declares one — is the same thing as
+   * the bare list older nodes use. Read as a type name, its choices were lost
+   * and the dropdown became a box to type into.
+   */
+  if (spec?.[0] === 'COMBO') {
+    const options = (specOptions(spec) as { options?: unknown }).options;
+    if (Array.isArray(options)) return options as ComboChoices;
+  }
   return spec?.[0];
 }
 

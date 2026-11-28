@@ -120,3 +120,79 @@ describe('a titled constant', () => {
     expect(field?.group).toBe('advanced');
   });
 });
+
+/*
+ * NVIDIA's RTX nodes, as the H3 workflow wires them: a choice that brings its
+ * own setting ("scale by multiplier", 1.3), and one whose setting is wired
+ * from a constant. Skipped as not-a-widget, the dynamic combo shifted every
+ * value after it along an input — quality "scale by multiplier", strength 1.3.
+ */
+describe('a node declared through ComfyUI’s V3 API', () => {
+  const rtx: UiWorkflow = {
+    nodes: [
+      { id: 1, type: 'LoadImage', widgets_values: ['example.png', 'image'] },
+      { id: 2, type: 'INTConstant', title: 'FrameGen multiplier', widgets_values: [3] },
+      {
+        id: 3,
+        type: 'RTXVideoSuperResolution',
+        inputs: [{ name: 'images', type: 'IMAGE', link: 1 }],
+        widgets_values: ['scale by multiplier', 1.3, 'ULTRA', 1, '10-bit RGB (RGB10A2)'],
+      },
+      {
+        id: 4,
+        type: 'RTXVideoFrameGeneration',
+        inputs: [
+          { name: 'images', type: 'IMAGE', link: 2 },
+          {
+            name: 'generation_type.multiplier',
+            type: 'INT',
+            link: 3,
+            widget: { name: 'generation_type.multiplier' },
+          },
+        ],
+        widgets_values: ['frame rate multiplier', 2, 'HIGH', true, false, '10-bit RGB (RGB10A2)'],
+      },
+      {
+        id: 5,
+        type: 'SaveImage',
+        inputs: [{ name: 'images', type: 'IMAGE', link: 4 }],
+        widgets_values: ['rtx'],
+      },
+    ],
+    links: [
+      [1, 1, 0, 3, 0, 'IMAGE'],
+      [2, 3, 0, 4, 0, 'IMAGE'],
+      [3, 2, 0, 4, 1, 'INT'],
+      [4, 4, 0, 5, 0, 'IMAGE'],
+    ],
+  };
+  const api = uiToApiWorkflow(rtx, objectInfo);
+
+  it('reads the choice, its own setting, and everything after it', () => {
+    expect(api['3']!.inputs).toEqual({
+      images: ['1', 0],
+      resize_type: 'scale by multiplier',
+      'resize_type.scale': 1.3,
+      quality: 'ULTRA',
+      strength: 1,
+      image_encoding: '10-bit RGB (RGB10A2)',
+    });
+  });
+
+  it('takes the wire for a setting of the choice that is wired', () => {
+    expect(api['4']!.inputs).toEqual({
+      images: ['3', 0],
+      generation_type: 'frame rate multiplier',
+      'generation_type.multiplier': ['2', 0],
+      mode: 'HIGH',
+      automatic_shot_change_detection: true,
+      shot_change: false,
+      image_encoding: '10-bit RGB (RGB10A2)',
+    });
+  });
+
+  it('offers a V3 combo as a dropdown of its choices', () => {
+    const field = buildParamSchema(api, objectInfo).fields.find((f) => f.id === '3.quality');
+    expect(field).toMatchObject({ control: 'combo', options: ['LOW', 'MEDIUM', 'HIGH', 'ULTRA'] });
+  });
+});

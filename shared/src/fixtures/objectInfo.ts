@@ -624,6 +624,86 @@ export const objectInfoFixture: ObjectInfo = {
       },
     },
   },
+  /**
+   * NVIDIA's RTX nodes, declared through ComfyUI's V3 API: a dynamic combo
+   * whose chosen option brings its own inputs, and combos written as
+   * `["COMBO", { options }]` rather than a bare list.
+   */
+  RTXVideoSuperResolution: {
+    display_name: 'RTX Video Super Resolution',
+    output: ['IMAGE'],
+    input: {
+      required: {
+        images: ['IMAGE'],
+        resize_type: [
+          'COMFY_DYNAMICCOMBO_V3',
+          {
+            options: [
+              {
+                key: 'scale by multiplier',
+                inputs: {
+                  required: { scale: ['FLOAT', { default: 2, min: 1, max: 4, step: 0.01 }] },
+                },
+              },
+              {
+                key: 'target dimensions',
+                inputs: {
+                  required: {
+                    width: ['INT', { default: 1920, min: 64, max: 8192, step: 8 }],
+                    height: ['INT', { default: 1080, min: 64, max: 8192, step: 8 }],
+                  },
+                },
+              },
+            ],
+          },
+        ],
+        quality: ['COMBO', { options: ['LOW', 'MEDIUM', 'HIGH', 'ULTRA'], default: 'ULTRA' }],
+        strength: ['FLOAT', { default: 1, min: 0, max: 1, step: 0.01 }],
+        image_encoding: [
+          'COMBO',
+          { options: ['8-bit RGB', '10-bit RGB (RGB10A2)'], default: '8-bit RGB' },
+        ],
+      },
+    },
+  },
+  RTXVideoFrameGeneration: {
+    display_name: 'RTX Video Frame Generation',
+    output: ['IMAGE'],
+    input: {
+      required: {
+        images: ['IMAGE'],
+        generation_type: [
+          'COMFY_DYNAMICCOMBO_V3',
+          {
+            options: [
+              {
+                key: 'frame rate multiplier',
+                inputs: { required: { multiplier: ['INT', { default: 2, min: 2, max: 16 }] } },
+              },
+              {
+                key: 'specific timestep',
+                inputs: {
+                  required: { timestep: ['FLOAT', { default: 0.5, min: 0.01, max: 0.99 }] },
+                },
+              },
+            ],
+          },
+        ],
+        mode: ['COMBO', { options: ['LOW', 'MEDIUM', 'HIGH'], default: 'MEDIUM' }],
+        automatic_shot_change_detection: ['BOOLEAN', { default: true }],
+        shot_change: ['BOOLEAN', { default: false }],
+        image_encoding: [
+          'COMBO',
+          { options: ['8-bit RGB', '10-bit RGB (RGB10A2)'], default: '8-bit RGB' },
+        ],
+      },
+    },
+  },
+  INTConstant: {
+    display_name: 'INT Constant',
+    output: ['INT'],
+    input: { required: { value: ['INT', { default: 0 }] } },
+  },
   LoadImageFromFolder: {
     display_name: 'Load Image (Folder Browser)',
     output: ['IMAGE', 'MASK', 'STRING'],
