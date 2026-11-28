@@ -740,6 +740,30 @@ const SLOT_NAMES = {
   audio: 'Audio',
 } as const;
 
+/**
+ * The constant nodes a workflow uses as its control panel.
+ *
+ * ComfyUI's Primitive Boolean, Float, Int and String nodes, and KJNodes'
+ * constants, hold one value and hand it to whatever needs it. Given a title —
+ * "Duration in secs", "Normal / Continue", "FrameGen multiplier" — they are
+ * the settings the workflow's author put out front for whoever runs it, and
+ * the title is the only thing that says what each one is. Left to the role
+ * rules they were "Value · Duration in secs" among a few hundred fields in
+ * Advanced. Untitled, a constant says nothing about itself and stays there.
+ */
+const CONSTANT_NODES =
+  /^(Primitive(Boolean|Float|Int|String|StringMultiline)|INTConstant|FloatConstant|StringConstant(Multiline)?)$/;
+
+function isTitledConstant(
+  node: ApiWorkflowNode,
+  def: ObjectInfo[string] | undefined,
+  inputName: string,
+): boolean {
+  if (!CONSTANT_NODES.test(node.class_type) || inputName !== 'value') return false;
+  const title = node._meta?.title?.trim();
+  return Boolean(title && title !== node.class_type && title !== def?.display_name?.trim());
+}
+
 function humanise(name: string): string {
   const spaced = name.replace(/[_-]+/g, ' ').trim();
   if (!spaced) return name;
@@ -841,7 +865,8 @@ export function buildParamSchema(workflow: ApiWorkflow, objectInfo: ObjectInfo =
       const soft = deriveSoftRange(role, inputName, typed.control, typed.min, typed.max, value);
 
       const mainIndex = MAIN_ROLE_ORDER.indexOf(role);
-      const group: ParamGroup = mainIndex >= 0 ? 'main' : 'advanced';
+      const panel = role === 'other' && isTitledConstant(node, def, inputName);
+      const group: ParamGroup = mainIndex >= 0 || panel ? 'main' : 'advanced';
 
       fields.push({
         id: `${nodeId}.${inputName}`,
@@ -849,7 +874,7 @@ export function buildParamSchema(workflow: ApiWorkflow, objectInfo: ObjectInfo =
         inputName,
         classType: node.class_type,
         nodeTitle,
-        label: labelFor(inputName, role),
+        label: panel ? nodeTitle : labelFor(inputName, role),
         role,
         control: typed.control,
         defaultValue: value,
@@ -885,7 +910,13 @@ export function buildParamSchema(workflow: ApiWorkflow, objectInfo: ObjectInfo =
          * which is a different fault from a control that is momentarily inert.
          */
         hidden: inputName === 'control_after_generate',
-        order: group === 'main' ? mainIndex : fields.length,
+        // A titled constant goes after the fields the roles place, in the
+        // order the workflow has them.
+        order: panel
+          ? MAIN_ROLE_ORDER.length + fields.length
+          : group === 'main'
+            ? mainIndex
+            : fields.length,
         unknownNodeType,
       });
     }

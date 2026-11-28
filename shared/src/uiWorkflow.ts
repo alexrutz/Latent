@@ -1,4 +1,4 @@
-import type { ApiWorkflow, ObjectInfo, WidgetValue } from './comfyTypes.js';
+import type { ApiWorkflow, NodeInputValue, ObjectInfo, WidgetValue } from './comfyTypes.js';
 
 /**
  * Converting ComfyUI's *editor* format into the API format Latent runs.
@@ -24,6 +24,16 @@ interface UiLink {
   5: string; // type
 }
 
+/** How a link is written inside a subgraph: an object rather than a tuple. */
+interface UiLinkObject {
+  id: number;
+  origin_id: number;
+  origin_slot: number;
+  target_id: number;
+  target_slot: number;
+  type?: string;
+}
+
 interface UiInput {
   name: string;
   type: string;
@@ -40,11 +50,27 @@ interface UiNode {
   mode?: number;
   inputs?: UiInput[];
   widgets_values?: unknown;
+  properties?: Record<string, unknown>;
+}
+
+/**
+ * A subgraph's definition: a graph of its own, used by every node whose `type`
+ * is its id. Its inputs arrive at the pseudo-node `-10` and its outputs leave
+ * through `-20`, each by position in `inputs` and `outputs`.
+ */
+interface UiSubgraph {
+  id: string;
+  name?: string;
+  inputs?: { name: string; type?: string }[];
+  outputs?: { name: string; type?: string }[];
+  nodes?: UiNode[];
+  links?: (UiLink | UiLinkObject | number[])[];
 }
 
 export interface UiWorkflow {
   nodes: UiNode[];
   links?: (UiLink | number[])[];
+  definitions?: { subgraphs?: UiSubgraph[] };
   [key: string]: unknown;
 }
 
@@ -67,8 +93,84 @@ export class UiWorkflowError extends Error {
  * widget, and by this point that value has been read from the widget itself.
  */
 const DECORATIVE = new Set(['Note', 'MarkdownNote', 'Reroute', 'PrimitiveNode']);
+
+/**
+ * rgthree's nodes that live only in the editor.
+ *
+ * They switch other nodes on and off, label things, or jump the canvas about;
+ * ComfyUI's server has never heard of them, and an export leaves them out. The
+ * one whose effect has to survive — the Relay that bypasses nodes when the one
+ * it watches is bypassed — is read for that first (see `relayFollowers`).
+ */
+const EDITOR_ONLY = new Set([
+  'Mute / Bypass Relay (rgthree)',
+  'Mute / Bypass Repeater (rgthree)',
+  'Fast Groups Bypasser (rgthree)',
+  'Fast Groups Muter (rgthree)',
+  'Fast Bypasser (rgthree)',
+  'Fast Muter (rgthree)',
+  'Fast Actions Button (rgthree)',
+  'Bookmark (rgthree)',
+  'Label (rgthree)',
+  'Image Comparer (rgthree)',
+]);
+const RELAY = 'Mute / Bypass Relay (rgthree)';
+const REPEATER = 'Mute / Bypass Repeater (rgthree)';
+
 /** The extra widget ComfyUI adds after a seed, which the API format has no field for. */
 const SEED_CONTROLS = new Set(['fixed', 'increment', 'decrement', 'randomize']);
+
+/** Where a subgraph's inputs come in, and its outputs go out. */
+const SUBGRAPH_IN = -10;
+const SUBGRAPH_OUT = -20;
+/** Deeper than any real workflow nests; a definition that uses itself stops here. */
+const MAX_NESTING = 8;
+
+type Link = { origin: number; slot: number; target: number; targetSlot: number };
+
+/**
+ * One graph being read: the workflow itself, or one use of a subgraph.
+ *
+ * `prefix` is what its node ids are written with in the result — `151:` for
+ * the nodes inside the subgraph node 151, the way ComfyUI's own API export
+ * writes them — so two uses of one subgraph are two sets of nodes.
+ */
+interface Scope {
+  prefix: string;
+  nodes: Map<number, UiNode>;
+  links: Map<number, Link>;
+  /** The subgraph node this is the inside of, and the graph that node is in. */
+  parent?: { scope: Scope; instance: UiNode; definition: UiSubgraph };
+  /** The subgraph node, or one around it, is bypassed: so is all of this. */
+  bypassed: boolean;
+  depth: number;
+}
+
+/** What feeds an input: another node's output, a value, or nothing. */
+type Source = { node: string; slot: number } | { value: WidgetValue } | null;
+
+function readLinks(raw: unknown[] | undefined): Map<number, Link> {
+  const links = new Map<number, Link>();
+  for (const entry of raw ?? []) {
+    if (Array.isArray(entry)) {
+      const [id, origin, slot, target, targetSlot] = entry as number[];
+      if (typeof id === 'number') {
+        links.set(id, { origin: origin!, slot: slot!, target: target!, targetSlot: targetSlot! });
+      }
+    } else if (entry && typeof entry === 'object') {
+      const link = entry as UiLinkObject;
+      if (typeof link.id === 'number') {
+        links.set(link.id, {
+          origin: link.origin_id,
+          slot: link.origin_slot,
+          target: link.target_id,
+          targetSlot: link.target_slot,
+        });
+      }
+    }
+  }
+  return links;
+}
 
 /**
  * Turn an editor-format workflow into the API format.
@@ -77,89 +179,184 @@ const SEED_CONTROLS = new Set(['fixed', 'increment', 'decrement', 'randomize']);
  * a graph with a silently dropped node produces a confusing failure at submit
  * time, and "this workflow needs a node you do not have" is a far better thing
  * to be told while importing.
+ *
+ * Subgraphs are opened up, as ComfyUI's own API export does: a subgraph node
+ * is replaced by the nodes inside it, wired straight to whatever the subgraph
+ * node was wired to, and a value typed into one of its widgets is handed to
+ * the input inside that it stands for.
  */
 export function uiToApiWorkflow(ui: UiWorkflow, objectInfo: ObjectInfo): ApiWorkflow {
-  const links = new Map<number, { origin: number; slot: number }>();
-  for (const raw of ui.links ?? []) {
-    const link = raw as unknown as UiLink;
-    if (typeof link[0] !== 'number') continue;
-    links.set(link[0], { origin: link[1], slot: link[2] });
+  const definitions = new Map<string, UiSubgraph>();
+  for (const definition of ui.definitions?.subgraphs ?? []) {
+    if (definition && typeof definition.id === 'string') definitions.set(definition.id, definition);
   }
 
-  const byId = new Map<number, UiNode>();
-  for (const node of ui.nodes) byId.set(node.id, node);
+  const scopeOf = (
+    nodes: UiNode[],
+    links: unknown[] | undefined,
+    prefix: string,
+    bypassed: boolean,
+    depth: number,
+    parent?: Scope['parent'],
+  ): Scope => ({
+    prefix,
+    nodes: new Map(nodes.map((node) => [node.id, node])),
+    links: readLinks(links),
+    parent,
+    bypassed,
+    depth,
+  });
 
-  /*
-   * Reroutes are wiring, not work: they take one input and hand it on. The API
-   * format has no equivalent, so a link that arrives at one is followed back to
-   * whatever actually produces the value.
+  const root = scopeOf(ui.nodes, ui.links as unknown[] | undefined, '', false, 0);
+  /** The inside of each subgraph node, by the subgraph node's full id. */
+  const insides = new Map<string, Scope>();
+  const scopes: Scope[] = [];
+  const open = (scope: Scope): void => {
+    scopes.push(scope);
+    for (const node of scope.nodes.values()) {
+      const definition = definitions.get(node.type);
+      // A muted subgraph node is switched off, inside and all.
+      if (!definition || node.mode === 2) continue;
+      if (scope.depth >= MAX_NESTING) {
+        throw new UiWorkflowError(
+          `The subgraph "${definition.name ?? node.type}" contains itself.`,
+        );
+      }
+      const inside = scopeOf(
+        definition.nodes ?? [],
+        definition.links as unknown[] | undefined,
+        `${scope.prefix}${node.id}:`,
+        scope.bypassed || node.mode === 4,
+        scope.depth + 1,
+        { scope, instance: node, definition },
+      );
+      insides.set(`${scope.prefix}${node.id}`, inside);
+      open(inside);
+    }
+  };
+  open(root);
+
+  const resolveLink = (scope: Scope, linkId: number, depth = 0): Source => {
+    const link = scope.links.get(linkId);
+    if (!link || depth > 64) return null;
+    if (link.origin === SUBGRAPH_IN) return resolveBoundary(scope, link.slot, depth + 1);
+    return resolveOutput(scope, link.origin, link.slot, depth + 1);
+  };
+
+  /**
+   * What a node's output really is.
+   *
+   * Reroutes are wiring, not work, and are followed back; a subgraph node's
+   * output is whatever inside it reaches that output. A muted node gives
+   * nothing, and a primitive node is not a connection at all — it is the
+   * editor's way of typing one value into other nodes' widgets, and it writes
+   * that value into each of them, so the widget's own entry is the value.
    */
-  const resolve = (origin: number, slot: number, depth = 0): { origin: number; slot: number } => {
-    const node = byId.get(origin);
-    if (!node || depth > 16) return { origin, slot };
-    if (node.type !== 'Reroute') return { origin, slot };
+  const resolveOutput = (scope: Scope, nodeId: number, slot: number, depth: number): Source => {
+    const node = scope.nodes.get(nodeId);
+    if (!node || node.mode === 2) return null;
+    if (node.type === 'Reroute') {
+      const upstream = node.inputs?.[0]?.link;
+      return upstream === null || upstream === undefined
+        ? null
+        : resolveLink(scope, upstream, depth);
+    }
+    if (node.type === 'PrimitiveNode' || EDITOR_ONLY.has(node.type)) return null;
+    const inside = insides.get(`${scope.prefix}${nodeId}`);
+    if (inside) {
+      for (const [id, link] of inside.links) {
+        if (link.target === SUBGRAPH_OUT && link.targetSlot === slot) {
+          return resolveLink(inside, id, depth);
+        }
+      }
+      return null;
+    }
+    return { node: `${scope.prefix}${nodeId}`, slot };
+  };
 
-    const upstream = node.inputs?.[0]?.link;
-    if (upstream === null || upstream === undefined) return { origin, slot };
-    const next = links.get(upstream);
-    return next ? resolve(next.origin, next.slot, depth + 1) : { origin, slot };
+  /**
+   * What arrives at a subgraph's input: whatever the subgraph node is wired to
+   * there, or else the value in the subgraph node's own widget for it.
+   *
+   * The widget values are listed in the order of the subgraph node's widget
+   * inputs. Only a widget that is not wired reads one.
+   */
+  const resolveBoundary = (scope: Scope, index: number, depth: number): Source => {
+    const parent = scope.parent;
+    if (!parent) return null;
+    const declared = parent.definition.inputs?.[index];
+    const inputs = parent.instance.inputs ?? [];
+    const input =
+      (declared && inputs.find((candidate) => candidate.name === declared.name)) ?? inputs[index];
+    if (!input) return null;
+    if (input.link !== null && input.link !== undefined) {
+      const wired = resolveLink(parent.scope, input.link, depth);
+      if (wired) return wired;
+    }
+    if (input.widget) {
+      const values = parent.instance.widgets_values;
+      const at = inputs.filter((candidate) => candidate.widget).indexOf(input);
+      const value = Array.isArray(values) ? values[at] : undefined;
+      if (isWidgetValue(value)) return { value };
+    }
+    return null;
   };
 
   const api: ApiWorkflow = {};
   const missing = new Set<string>();
 
-  for (const node of ui.nodes) {
-    /*
-     * A muted node is switched off in the editor and produces nothing, so it
-     * is left out, and so is every link from it (below).
-     *
-     * A bypassed one is kept, marked. ComfyUI's own API export drops it and
-     * rewires around it, which bakes the bypass in: from a phone it could never
-     * be switched back on. Kept, it arrives with its Bypass switch on, and is
-     * cut out on the way to ComfyUI for as long as that stays so.
-     */
-    if (node.mode === 2) continue;
-    if (DECORATIVE.has(node.type)) continue;
-
-    const definition = objectInfo[node.type];
-    if (!definition) {
-      missing.add(node.type);
-      continue;
-    }
-
-    const inputs: Record<string, WidgetValue | [string, number]> = {};
-    const connected = new Set<string>();
-
-    for (const input of node.inputs ?? []) {
-      if (input.link === null || input.link === undefined) continue;
-      const link = links.get(input.link);
-      if (!link) continue;
-      const source = resolve(link.origin, link.slot);
+  for (const scope of scopes) {
+    for (const node of scope.nodes.values()) {
       /*
-       * A primitive node is not a connection in the API format.
+       * A muted node is switched off in the editor and produces nothing, so it
+       * is left out, and so is every link from it (see `resolveOutput`).
        *
-       * It is the editor's way of typing one value into other nodes' widgets,
-       * and it writes that value into each of them, so the widget's own entry
-       * is the value. Keeping the link pointed it at a node this conversion
-       * leaves out, and ComfyUI refused the prompt over a node id nobody had.
+       * A bypassed one is kept, marked. ComfyUI's own API export drops it and
+       * rewires around it, which bakes the bypass in: from a phone it could never
+       * be switched back on. Kept, it arrives with its Bypass switch on, and is
+       * cut out on the way to ComfyUI for as long as that stays so.
        */
-      if (byId.get(source.origin)?.type === 'PrimitiveNode') continue;
-      // A muted node gives nothing, so what read from it reads nothing.
-      if (byId.get(source.origin)?.mode === 2) continue;
-      inputs[input.name] = [String(source.origin), source.slot];
-      connected.add(input.name);
+      if (node.mode === 2) continue;
+      if (DECORATIVE.has(node.type) || EDITOR_ONLY.has(node.type)) continue;
+      // Its inside is converted in its own scope; the node itself is only a frame.
+      if (definitions.has(node.type)) continue;
+
+      const definition = objectInfo[node.type];
+      if (!definition) {
+        missing.add(node.type);
+        continue;
+      }
+
+      const inputs: Record<string, NodeInputValue> = {};
+      const connected = new Set<string>();
+      /** Values a subgraph node's widgets hand to the inputs inside it. */
+      const handed: Record<string, WidgetValue> = {};
+
+      for (const input of node.inputs ?? []) {
+        if (input.link === null || input.link === undefined) continue;
+        const source = resolveLink(scope, input.link);
+        if (!source) continue;
+        if ('value' in source) {
+          handed[input.name] = source.value;
+          continue;
+        }
+        inputs[input.name] = [source.node, source.slot];
+        connected.add(input.name);
+      }
+
+      assignWidgets(node, definition, inputs, connected);
+      Object.assign(inputs, handed);
+
+      const id = `${scope.prefix}${node.id}`;
+      api[id] = {
+        class_type: node.type,
+        inputs,
+        _meta: {
+          title: node.title ?? definition.display_name ?? node.type,
+          ...(node.mode === 4 || scope.bypassed ? { bypassed: true } : {}),
+        },
+      };
     }
-
-    assignWidgets(node, definition, inputs, connected);
-
-    api[String(node.id)] = {
-      class_type: node.type,
-      inputs,
-      _meta: {
-        title: node.title ?? definition.display_name ?? node.type,
-        ...(node.mode === 4 ? { bypassed: true } : {}),
-      },
-    };
   }
 
   if (missing.size > 0) {
@@ -170,6 +367,8 @@ export function uiToApiWorkflow(ui: UiWorkflow, objectInfo: ObjectInfo): ApiWork
   if (Object.keys(api).length === 0) {
     throw new UiWorkflowError('That workflow has no runnable nodes in it.');
   }
+
+  for (const scope of scopes) relayFollowers(scope, api, resolveLink);
 
   /*
    * A graph with nothing that saves or previews an image produces no output at
@@ -184,6 +383,66 @@ export function uiToApiWorkflow(ui: UiWorkflow, objectInfo: ObjectInfo): ApiWork
   }
 
   return api;
+}
+
+/**
+ * rgthree's Relay, kept as what it does.
+ *
+ * A Relay watches the nodes wired into it; the Repeaters wired from it hold the
+ * nodes wired into *them*. When everything watched is bypassed, those nodes are
+ * bypassed too, and when anything watched is back on, so are they — a starting
+ * picture switched off taking the guides that use it along. The Relay itself
+ * only exists in the editor, so the rule is written onto each follower as
+ * `_meta.followsBypass`, the nodes it follows, and `bypassedNodes` applies it.
+ *
+ * Only that rule is carried. A Relay set up to mute rather than bypass is read
+ * as bypassing, which leaves the graph runnable where a mute would cut it.
+ */
+function relayFollowers(
+  scope: Scope,
+  api: ApiWorkflow,
+  resolveLink: (scope: Scope, linkId: number) => Source,
+): void {
+  for (const relay of scope.nodes.values()) {
+    if (relay.type !== RELAY || relay.mode === 2) continue;
+    const onActive = relay.properties?.on_any_active_inputs;
+    if (onActive !== undefined && onActive !== 'ACTIVE') continue;
+
+    const watched = new Set<string>();
+    for (const input of relay.inputs ?? []) {
+      if (input.link === null || input.link === undefined) continue;
+      const source = resolveLink(scope, input.link);
+      if (source && 'node' in source && api[source.node]) watched.add(source.node);
+    }
+    if (watched.size === 0) continue;
+
+    // Repeaters fed by this relay; the rest of their inputs are what they hold.
+    for (const repeater of scope.nodes.values()) {
+      if (repeater.type !== REPEATER || repeater.mode === 2) continue;
+      const inputs = repeater.inputs ?? [];
+      const fromRelay = inputs.some((input) => {
+        if (input.link === null || input.link === undefined) return false;
+        return scope.links.get(input.link)?.origin === relay.id;
+      });
+      if (!fromRelay) continue;
+
+      for (const input of inputs) {
+        if (input.link === null || input.link === undefined) continue;
+        const origin = scope.links.get(input.link)?.origin;
+        if (origin === undefined || origin === relay.id) continue;
+        const id = `${scope.prefix}${origin}`;
+        // A subgraph node held by a repeater holds everything inside it.
+        const held = api[id]
+          ? [id]
+          : Object.keys(api).filter((candidate) => candidate.startsWith(`${id}:`));
+        for (const follower of held) {
+          if (watched.has(follower)) continue;
+          const meta = (api[follower]!._meta ??= {});
+          meta.followsBypass = [...new Set([...(meta.followsBypass ?? []), ...watched])];
+        }
+      }
+    }
+  }
 }
 
 /**
@@ -206,7 +465,7 @@ export function uiToApiWorkflow(ui: UiWorkflow, objectInfo: ObjectInfo): ApiWork
 function assignWidgets(
   node: UiNode,
   definition: ObjectInfo[string],
-  inputs: Record<string, WidgetValue | [string, number]>,
+  inputs: Record<string, NodeInputValue>,
   connected: Set<string>,
 ): void {
   const values = node.widgets_values;
@@ -231,6 +490,25 @@ function assignWidgets(
     reading.consumed === values.length && reading.short === 0;
   const chosen = !fits(withConnected) && fits(without) ? without : withConnected;
   Object.assign(inputs, chosen.assigned);
+
+  /*
+   * LoRA rows, as rgthree's Power Lora Loader and the H3 Power LoRA Stack keep
+   * them: one `{ on, lora, strength }` per row in the widget list, past the
+   * node's declared widgets, read on the server from inputs named `lora_1`,
+   * `lora_2` and on. Not widgets in the walk's sense, so the walk leaves them,
+   * and without this every row was dropped and the stack loaded nothing.
+   */
+  let row = 0;
+  for (const value of values) {
+    if (!isLoraRow(value) || connected.has(`lora_${row + 1}`)) continue;
+    row += 1;
+    inputs[`lora_${row}`] = { ...value };
+  }
+}
+
+/** One row of a Power LoRA node: an object naming the LoRA it loads. */
+function isLoraRow(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && 'lora' in value;
 }
 
 /**
@@ -284,9 +562,16 @@ function walkWidgets(
     }
 
     // The control that follows a seed: consume it so the next widget lines up.
-    const options = Array.isArray(spec) ? (spec[1] as Record<string, unknown> | undefined) : undefined;
-    const hasControl = options?.control_after_generate === true || name === 'seed' || name === 'noise_seed';
-    if (hasControl && typeof values[index] === 'string' && SEED_CONTROLS.has(values[index] as string)) {
+    const options = Array.isArray(spec)
+      ? (spec[1] as Record<string, unknown> | undefined)
+      : undefined;
+    const hasControl =
+      options?.control_after_generate === true || name === 'seed' || name === 'noise_seed';
+    if (
+      hasControl &&
+      typeof values[index] === 'string' &&
+      SEED_CONTROLS.has(values[index] as string)
+    ) {
       index += 1;
     }
   }

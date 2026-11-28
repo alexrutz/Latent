@@ -15,6 +15,7 @@ import {
   sdxlBaseRefiner,
   videoCombine,
   sd15Txt2ImgUi,
+  subgraphVideoUi,
   sd15WithLoraInput,
   uiFormatWorkflow,
   withLlamaServer,
@@ -424,6 +425,60 @@ test.describe('Latent on a phone', () => {
   test('says what is wrong with a graph that produces no image', async ({ page }) => {
     await importViaUi(page, 'no-output', uiFormatWorkflow);
     await expect(page.getByText(/output node/)).toBeVisible();
+  });
+
+  /*
+   * A workflow as current ComfyUI builds them: subgraphs, a titled Primitive
+   * as a setting, a starting picture an rgthree Relay takes its crop along
+   * with, a Power LoRA stack. All of it used to be refused at import as "nodes
+   * this ComfyUI does not have" — the subgraphs and rgthree's editor-only nodes.
+   */
+  test('imports a workflow built from subgraphs and runs it', async ({ page }) => {
+    await resetState();
+    await importViaUi(page, 'subgraphs', subgraphVideoUi);
+    await expect(page.getByRole('button', { name: 'Edit form' })).toBeVisible();
+
+    await open(page, '/');
+    // The titled Primitive is a setting on the form, under its own title.
+    await expect(page.getByText('Denoise strength', { exact: true })).toBeVisible();
+
+    // The starting picture arrives bypassed, as the editor had it.
+    const bypass = page.getByRole('button', { name: 'Bypass', exact: true }).first();
+    await expect(bypass).toHaveAttribute('aria-pressed', 'true');
+    await bypass.click();
+    await expect(bypass).toHaveAttribute('aria-pressed', 'false');
+    await page.screenshot({ path: 'test-results/subgraph-form.png' });
+    await page.getByRole('button', { name: /^Generate/ }).click();
+
+    type Prompt = Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    const sent = async (): Promise<Prompt | null> => {
+      const mock = await apiRequest.newContext({ baseURL: 'http://127.0.0.1:8188' });
+      const history = (await (await mock.get('/history')).json()) as Record<
+        string,
+        { prompt?: [number, string, Prompt] }
+      >;
+      return (
+        Object.values(history)
+          .map((entry) => entry.prompt?.[2])
+          .find((prompt): prompt is Prompt => Boolean(prompt?.['10:101'])) ?? null
+      );
+    };
+    await expect.poll(async () => Boolean(await sent()), { timeout: 40_000 }).toBe(true);
+    const prompt = (await sent())!;
+
+    // The subgraphs opened up, wired through to the outside.
+    expect(prompt['10:101']!.inputs.denoise).toEqual(['2', 0]);
+    expect(prompt['10:100:200']!.inputs.text).toBe('a lighthouse at dusk');
+    // The picture back on took its crop with it: the Relay's follower runs.
+    expect(prompt['4']!.class_type).toBe('ImageScale');
+    expect(prompt['10:102']!.inputs.pixels).toEqual(['4', 0]);
+    // No editor-only node reaches ComfyUI, and the LoRA rows do.
+    expect(Object.values(prompt).map((node) => node.class_type)).not.toContain(
+      'Mute / Bypass Relay (rgthree)',
+    );
+    expect((prompt['21']!.inputs.lora_1 as { lora: string }).lora).toBe(
+      'motion_booster.safetensors',
+    );
   });
 
   test('queues a batch and can clear it', async ({ page }) => {

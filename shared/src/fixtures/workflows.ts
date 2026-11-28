@@ -827,3 +827,264 @@ export const sd15Txt2ImgUi = {
   ],
   version: 0.4,
 };
+
+/**
+ * An editor-format workflow built the way current ComfyUI builds them.
+ *
+ * A subgraph with another inside it, a prompt typed into the subgraph node's
+ * own widget, a titled Primitive Float wired in as the denoise, a starting
+ * picture that rgthree's Relay takes its crop along with, and a Power LoRA
+ * stack keeping its rows as objects. Modelled on a MiniMax H3 video workflow,
+ * cut down to what each rule needs and run on SD 1.5 nodes.
+ */
+export const subgraphVideoUi = {
+  nodes: [
+    { id: 1, type: 'CheckpointLoaderSimple', widgets_values: ['v1-5-pruned-emaonly.safetensors'] },
+    { id: 2, type: 'PrimitiveFloat', title: 'Denoise strength', widgets_values: [0.6] },
+    {
+      id: 3,
+      type: 'LoadImage',
+      title: 'Starting image',
+      mode: 4,
+      widgets_values: ['example.png', 'image'],
+    },
+    {
+      id: 4,
+      type: 'ImageScale',
+      title: 'Crop starting image',
+      mode: 4,
+      inputs: [{ name: 'image', type: 'IMAGE', link: 7 }],
+      widgets_values: ['lanczos', 512, 512, 'center'],
+    },
+    {
+      id: 5,
+      type: 'Mute / Bypass Relay (rgthree)',
+      inputs: [{ name: 'Starting image', type: '*', link: 8 }],
+      properties: { on_bypassed_inputs: 'BYPASS', on_any_active_inputs: 'ACTIVE' },
+    },
+    {
+      id: 6,
+      type: 'Mute / Bypass Repeater (rgthree)',
+      inputs: [
+        { name: 'Relay', type: '*', link: 9 },
+        { name: 'Crop starting image', type: '*', link: 10 },
+      ],
+    },
+    { id: 7, type: 'MarkdownNote', widgets_values: ['How to use this'] },
+    {
+      id: 10,
+      type: 'sg-sample',
+      inputs: [
+        { name: 'model', type: 'MODEL', link: 1 },
+        { name: 'positive_text', type: 'STRING', link: null, widget: { name: 'positive_text' } },
+        { name: 'denoise', type: 'FLOAT', link: 2, widget: { name: 'denoise' } },
+        { name: 'image', type: 'IMAGE', link: 3 },
+        { name: 'vae', type: 'VAE', link: 4 },
+        { name: 'clip', type: 'CLIP', link: 5 },
+      ],
+      widgets_values: ['a lighthouse at dusk', 0.5],
+    },
+    {
+      id: 20,
+      type: 'SaveImage',
+      inputs: [{ name: 'images', type: 'IMAGE', link: 6 }],
+      widgets_values: ['ComfyUI'],
+    },
+    {
+      id: 21,
+      type: 'H3PowerLoraStack',
+      inputs: [{ name: 'model', type: 'MODEL', link: 11 }],
+      widgets_values: [
+        'auto',
+        'merge',
+        { on: true, lora: 'motion_booster.safetensors', strength: 1 },
+        { on: false, lora: 'vibrant_slider.safetensors', strength: -1.5 },
+      ],
+    },
+  ],
+  links: [
+    [1, 1, 0, 10, 0, 'MODEL'],
+    [2, 2, 0, 10, 2, 'FLOAT'],
+    [3, 4, 0, 10, 3, 'IMAGE'],
+    [4, 1, 2, 10, 4, 'VAE'],
+    [5, 1, 1, 10, 5, 'CLIP'],
+    [6, 10, 0, 20, 0, 'IMAGE'],
+    [7, 3, 0, 4, 0, 'IMAGE'],
+    [8, 3, 0, 5, 0, '*'],
+    [9, 5, 0, 6, 0, '_NODE_REPEATER_'],
+    [10, 4, 0, 6, 1, '*'],
+    [11, 1, 0, 21, 0, 'MODEL'],
+  ],
+  definitions: {
+    subgraphs: [
+      {
+        id: 'sg-sample',
+        name: 'Sample from a picture',
+        inputs: [
+          { name: 'model', type: 'MODEL' },
+          { name: 'positive_text', type: 'STRING' },
+          { name: 'denoise', type: 'FLOAT' },
+          { name: 'image', type: 'IMAGE' },
+          { name: 'vae', type: 'VAE' },
+          { name: 'clip', type: 'CLIP' },
+        ],
+        outputs: [{ name: 'IMAGE', type: 'IMAGE' }],
+        nodes: [
+          {
+            id: 100,
+            type: 'sg-encode',
+            inputs: [
+              { name: 'clip', type: 'CLIP', link: 511 },
+              { name: 'text', type: 'STRING', link: 510, widget: { name: 'text' } },
+            ],
+            widgets_values: ['not this one'],
+          },
+          {
+            id: 101,
+            type: 'KSampler',
+            inputs: [
+              { name: 'model', type: 'MODEL', link: 501 },
+              { name: 'positive', type: 'CONDITIONING', link: 502 },
+              { name: 'negative', type: 'CONDITIONING', link: 503 },
+              { name: 'latent_image', type: 'LATENT', link: 504 },
+              { name: 'denoise', type: 'FLOAT', link: 505, widget: { name: 'denoise' } },
+            ],
+            widgets_values: [7, 'randomize', 20, 8, 'euler', 'normal', 1],
+          },
+          {
+            id: 102,
+            type: 'VAEEncode',
+            inputs: [
+              { name: 'pixels', type: 'IMAGE', link: 506 },
+              { name: 'vae', type: 'VAE', link: 512 },
+            ],
+          },
+          {
+            id: 103,
+            type: 'VAEDecode',
+            inputs: [
+              { name: 'samples', type: 'LATENT', link: 507 },
+              { name: 'vae', type: 'VAE', link: 508 },
+            ],
+          },
+        ],
+        links: [
+          {
+            id: 501,
+            origin_id: -10,
+            origin_slot: 0,
+            target_id: 101,
+            target_slot: 0,
+            type: 'MODEL',
+          },
+          {
+            id: 502,
+            origin_id: 100,
+            origin_slot: 0,
+            target_id: 101,
+            target_slot: 1,
+            type: 'CONDITIONING',
+          },
+          {
+            id: 503,
+            origin_id: 100,
+            origin_slot: 0,
+            target_id: 101,
+            target_slot: 2,
+            type: 'CONDITIONING',
+          },
+          {
+            id: 504,
+            origin_id: 102,
+            origin_slot: 0,
+            target_id: 101,
+            target_slot: 3,
+            type: 'LATENT',
+          },
+          {
+            id: 505,
+            origin_id: -10,
+            origin_slot: 2,
+            target_id: 101,
+            target_slot: 4,
+            type: 'FLOAT',
+          },
+          {
+            id: 506,
+            origin_id: -10,
+            origin_slot: 3,
+            target_id: 102,
+            target_slot: 0,
+            type: 'IMAGE',
+          },
+          {
+            id: 507,
+            origin_id: 101,
+            origin_slot: 0,
+            target_id: 103,
+            target_slot: 0,
+            type: 'LATENT',
+          },
+          { id: 508, origin_id: -10, origin_slot: 4, target_id: 103, target_slot: 1, type: 'VAE' },
+          {
+            id: 509,
+            origin_id: 103,
+            origin_slot: 0,
+            target_id: -20,
+            target_slot: 0,
+            type: 'IMAGE',
+          },
+          {
+            id: 510,
+            origin_id: -10,
+            origin_slot: 1,
+            target_id: 100,
+            target_slot: 1,
+            type: 'STRING',
+          },
+          { id: 511, origin_id: -10, origin_slot: 5, target_id: 100, target_slot: 0, type: 'CLIP' },
+          { id: 512, origin_id: -10, origin_slot: 4, target_id: 102, target_slot: 1, type: 'VAE' },
+        ],
+      },
+      {
+        id: 'sg-encode',
+        name: 'Encode a prompt',
+        inputs: [
+          { name: 'clip', type: 'CLIP' },
+          { name: 'text', type: 'STRING' },
+        ],
+        outputs: [{ name: 'CONDITIONING', type: 'CONDITIONING' }],
+        nodes: [
+          {
+            id: 200,
+            type: 'CLIPTextEncode',
+            inputs: [
+              { name: 'clip', type: 'CLIP', link: 600 },
+              { name: 'text', type: 'STRING', link: 601, widget: { name: 'text' } },
+            ],
+            widgets_values: ['stale text'],
+          },
+        ],
+        links: [
+          { id: 600, origin_id: -10, origin_slot: 0, target_id: 200, target_slot: 0, type: 'CLIP' },
+          {
+            id: 601,
+            origin_id: -10,
+            origin_slot: 1,
+            target_id: 200,
+            target_slot: 1,
+            type: 'STRING',
+          },
+          {
+            id: 602,
+            origin_id: 200,
+            origin_slot: 0,
+            target_id: -20,
+            target_slot: 0,
+            type: 'CONDITIONING',
+          },
+        ],
+      },
+    ],
+  },
+} as const;

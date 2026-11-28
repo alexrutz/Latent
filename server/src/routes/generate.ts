@@ -235,10 +235,18 @@ async function runBatch(
      * switched off are unlinked from what is left — so a picture feeding a
      * bypassed node reaches whatever that node fed, and its switch still works.
      */
-    const bypassed = applyBypass(graph, bypassedNodes(schema, itemValues), objectInfo);
+    const bypassed = applyBypass(
+      graph,
+      bypassedNodes(schema, itemValues, detail.graph),
+      objectInfo,
+    );
     if (bypassed.error) return { generationIds, promptIds, error: bypassed.error };
 
-    const withoutPictures = applyImageOff(bypassed.workflow, imageOffNodes(schema, itemValues), objectInfo);
+    const withoutPictures = applyImageOff(
+      bypassed.workflow,
+      imageOffNodes(schema, itemValues),
+      objectInfo,
+    );
     if (withoutPictures.error) {
       // The same shape as a submit failure: whatever was already queued stays
       // queued, and the message says why the rest stopped.

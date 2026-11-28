@@ -26,7 +26,16 @@ export interface ApiWorkflowNode {
    * from the form, and is cut out on the way to ComfyUI while it is bypassed —
    * see `applyBypass`. ComfyUI ignores `_meta`.
    */
-  _meta?: { title?: string; bypassed?: boolean };
+  _meta?: {
+    title?: string;
+    bypassed?: boolean;
+    /**
+     * Nodes this one is bypassed along with, from rgthree's Relay: it is
+     * bypassed while every one of them is, and on while any is. See
+     * `bypassedNodes`.
+     */
+    followsBypass?: string[];
+  };
 }
 
 /** ComfyUI "Save (API Format)" workflow: a flat map of nodeId -> node. */

@@ -495,12 +495,14 @@ function GenerateForm({
    * still bypasses its node.
    */
   const bypassed = useMemo(
-    () => new Set(schema ? bypassedNodes(schema, values) : []),
-    [schema, values],
+    () => new Set(schema ? bypassedNodes(schema, values, detail?.graph) : []),
+    [schema, values, detail?.graph],
   );
-  // A folder picture fades its own preview instead, so its Bypass stays live.
-  const fadedByBypass = (field: ParamField) =>
-    bypassed.has(field.nodeId) && field.role !== 'folder_image';
+  /** A picture slot: it has a Bypass of its own, beside Replace. */
+  const isPicture = (field: ParamField) =>
+    field.role === 'folder_image' || field.role === 'image_input';
+  // A picture fades its own preview instead, so its Bypass stays live.
+  const fadedByBypass = (field: ParamField) => bypassed.has(field.nodeId) && !isPicture(field);
 
   /** Bypass a node from the workflow view, or bring it back. */
   const toggleBypass = useCallback(
@@ -529,13 +531,16 @@ function GenerateForm({
   }, [detail, bypassed, definitions.data]);
 
   /**
-   * The Bypass beside one of comfyllama's folder pictures.
+   * The Bypass beside a picture: comfyllama's folder picture, or ComfyUI's own
+   * Load Image — which is how a workflow with optional references switches
+   * each one on and off.
    *
    * Takes the VAE Encode the picture feeds with it (`bypassGroup`), on and off
-   * together, since an encode with no picture is a graph ComfyUI rejects.
+   * together, since an encode with no picture is a graph ComfyUI rejects, and
+   * whatever an rgthree Relay switches along with it.
    */
   const pictureBypassFor = (field: ParamField): PictureBypass | undefined => {
-    if (field.role !== 'folder_image' || !detail) return undefined;
+    if (!isPicture(field) || !detail) return undefined;
     const group = bypassGroup(detail.graph, field.nodeId);
     const on = bypassed.has(field.nodeId);
     const name = (id: string) => {

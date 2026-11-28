@@ -606,6 +606,24 @@ export const objectInfoFixture: ObjectInfo = {
    * So the browser could be opened in a test and the workflow behind it could
    * never be run, which is exactly the gap a batch of pictures walks through.
    */
+  PrimitiveFloat: {
+    display_name: 'Float',
+    output: ['FLOAT'],
+    input: { required: { value: ['FLOAT', { default: 0 }] } },
+  },
+  /** cicalooo's H3 Power LoRA Stack: rows arrive as `lora_N` objects. */
+  H3PowerLoraStack: {
+    display_name: 'H3 Power LoRA Stack',
+    output: ['MODEL', 'STRING'],
+    input: {
+      required: {},
+      optional: {
+        model: ['MODEL'],
+        quantized_layers: [['auto', 'branch', 'merge']],
+        adaln_port: [['auto', 'strip', 'off']],
+      },
+    },
+  },
   LoadImageFromFolder: {
     display_name: 'Load Image (Folder Browser)',
     output: ['IMAGE', 'MASK', 'STRING'],
@@ -663,10 +681,16 @@ export const objectInfoFixture: ObjectInfo = {
           ]),
         ),
         ...Object.fromEntries(
-          Array.from({ length: 3 }, (_, at) => [`use_video_${at + 1}`, ['BOOLEAN', { default: true }]]),
+          Array.from({ length: 3 }, (_, at) => [
+            `use_video_${at + 1}`,
+            ['BOOLEAN', { default: true }],
+          ]),
         ),
         ...Object.fromEntries(
-          Array.from({ length: 3 }, (_, at) => [`use_audio_${at + 1}`, ['BOOLEAN', { default: true }]]),
+          Array.from({ length: 3 }, (_, at) => [
+            `use_audio_${at + 1}`,
+            ['BOOLEAN', { default: true }],
+          ]),
         ),
       },
     },

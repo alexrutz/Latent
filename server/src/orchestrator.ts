@@ -16,6 +16,7 @@ import type {
   ComfyWsMessage,
   EditOrigin,
   JobStats,
+  LivePreviewMethod,
   LiveState,
   MediaKind,
   ObjectInfo,
@@ -514,7 +515,7 @@ export class Orchestrator {
          * sends none unless asked — its own page asks, which is why previews
          * show there — and a build too old to know this key ignores it.
          */
-        preview_method: this.store.getSettings().livePreview,
+        preview_method: previewMethodFor(input.graph, this.store.getSettings().livePreview),
       });
     } finally {
       const index = this.inFlightSubmits.indexOf(inFlight);
@@ -1132,4 +1133,28 @@ export class Orchestrator {
     }, STATE_THROTTLE_MS);
     this.stateTimer.unref?.();
   }
+}
+
+/**
+ * The preview method to ask for, given the graph it is for.
+ *
+ * KJNodes' Model Preview Override draws the previews itself, with the tiny
+ * decoder it names. ComfyUI's own TAESD preview, asked for alongside it, goes
+ * looking in `models/vae_approx` for the first file whose name starts with
+ * the model's decoder name — for MiniMax H3, `taeh3` — and Kijai's
+ * `taeh3_2d_kijai.safetensors` is just such a file, one ComfyUI cannot read:
+ * it leaves the decoder empty and the sampler stops with "'NoneType' object
+ * has no attribute 'show_progress_bar'". With the override in the graph, the
+ * plain colour method is asked for instead, which loads no file and leaves the
+ * override's own previews running.
+ */
+export function previewMethodFor(
+  graph: ApiWorkflow,
+  setting: LivePreviewMethod,
+): LivePreviewMethod {
+  if (setting !== 'auto' && setting !== 'taesd') return setting;
+  const overridden = Object.values(graph).some(
+    (node) => node?.class_type === 'ModelPreviewOverrideKJ',
+  );
+  return overridden ? 'latent2rgb' : setting;
 }

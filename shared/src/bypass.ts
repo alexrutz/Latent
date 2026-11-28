@@ -198,6 +198,8 @@ export function bypassGroup(workflow: ApiWorkflow, nodeId: string): string[] {
     }
     frontier = next;
   }
+  // And whatever an rgthree Relay switches along with it.
+  for (const follower of bypassFollowers(workflow, nodeId)) group.add(follower);
   return [...group];
 }
 
@@ -229,11 +231,41 @@ export function bypassField(
   };
 }
 
-/** The nodes a set of form values has bypassed. Absent means the default. */
-export function bypassedNodes(schema: ParamSchema, values: ParamValues): string[] {
-  return schema.fields
-    .filter((field) => isBypassField(field) && (values[field.id] ?? field.defaultValue) === true)
-    .map((field) => field.nodeId);
+/**
+ * The nodes a set of form values has bypassed. Absent means the default.
+ *
+ * With the workflow, rgthree's Relay is applied as well (see
+ * `relayFollowers`): a node that follows others is bypassed while every one of
+ * them is and on while any is, whatever its own switch says — which is what
+ * the Relay does in the editor, and what keeps a starting picture's guides from
+ * running with no picture, or staying off once one is chosen.
+ */
+export function bypassedNodes(
+  schema: ParamSchema,
+  values: ParamValues,
+  workflow?: ApiWorkflow,
+): string[] {
+  const bypassed = new Set(
+    schema.fields
+      .filter((field) => isBypassField(field) && (values[field.id] ?? field.defaultValue) === true)
+      .map((field) => field.nodeId),
+  );
+  if (workflow) {
+    for (const [nodeId, node] of Object.entries(workflow)) {
+      const watched = (node?._meta?.followsBypass ?? []).filter((id) => id in workflow);
+      if (watched.length === 0) continue;
+      if (watched.every((id) => bypassed.has(id))) bypassed.add(nodeId);
+      else bypassed.delete(nodeId);
+    }
+  }
+  return [...bypassed];
+}
+
+/** The nodes an rgthree Relay switches along with `nodeId`. */
+export function bypassFollowers(workflow: ApiWorkflow, nodeId: string): string[] {
+  return Object.entries(workflow)
+    .filter(([, node]) => node?._meta?.followsBypass?.includes(nodeId))
+    .map(([id]) => id);
 }
 
 export interface BypassResult {

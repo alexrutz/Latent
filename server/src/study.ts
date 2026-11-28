@@ -250,7 +250,7 @@ export class StudyRunner {
           graph: applyImageOff(
             applyBypass(
               applyModelServer(workflow, this.modelServer()),
-              bypassedNodes(schema, values),
+              bypassedNodes(schema, values, detail.graph),
               objectInfo,
             ).workflow,
             imageOffNodes(schema, values),
