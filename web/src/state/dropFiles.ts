@@ -26,7 +26,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  */
 export function useFileDrop(
   onFiles: (files: File[]) => void,
-  { accept = 'image/' }: { accept?: string } = {},
+  {
+    accept = 'image/',
+  }: {
+    /** A type prefix, or a check of its own — a type alone can be wrong. */
+    accept?: string | ((file: File) => boolean);
+  } = {},
 ) {
   const [over, setOver] = useState(false);
   const depth = useRef(0);
@@ -60,7 +65,9 @@ export function useFileDrop(
       if (!hasFiles(event)) return;
       event.preventDefault();
       reset();
-      const files = [...event.dataTransfer.files].filter((file) => file.type.startsWith(accept));
+      const takes =
+        typeof accept === 'string' ? (file: File) => file.type.startsWith(accept) : accept;
+      const files = [...event.dataTransfer.files].filter(takes);
       if (files.length > 0) onFiles(files);
     },
   };

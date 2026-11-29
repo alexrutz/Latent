@@ -33,8 +33,16 @@ IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tiff", "
 # a reference video has nothing to do with a slot that wants a soundtrack, and
 # offering all of them everywhere is how somebody ends up picking an mp3 for a
 # picture and finding out at the far end of a decode.
-VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v", ".gif"}
-AUDIO_EXTENSIONS = {".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac"}
+# Anything FFmpeg reads, through PyAV — the same list Latent's own slots take
+# (`REFERENCE_EXTENSIONS`), so a file one side offers the other does not refuse.
+VIDEO_EXTENSIONS = {
+    ".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v", ".gif",
+    ".ogv", ".wmv", ".mpg", ".mpeg", ".3gp", ".flv", ".mts", ".m2ts",
+}
+AUDIO_EXTENSIONS = {
+    ".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac",
+    ".oga", ".aif", ".aiff", ".wma", ".caf", ".amr", ".weba",
+}
 
 KINDS = {
     "image": IMAGE_EXTENSIONS,

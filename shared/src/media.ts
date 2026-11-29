@@ -39,7 +39,87 @@ const ANIMATED_IMAGE_EXTENSIONS = new Set(['gif', 'apng']);
  * write: ComfyUI's `SaveAudio` produces flac, `SaveAudioMP3` and
  * `SaveAudioOpus` the other two. Safari plays all of these.
  */
-const AUDIO_EXTENSIONS = new Set(['flac', 'wav', 'mp3', 'ogg', 'oga', 'opus', 'm4a', 'aac', 'aiff']);
+const AUDIO_EXTENSIONS = new Set([
+  'flac',
+  'wav',
+  'mp3',
+  'ogg',
+  'oga',
+  'opus',
+  'm4a',
+  'aac',
+  'aiff',
+]);
+
+/**
+ * What a reference slot takes, by extension: anything ComfyUI decodes, which
+ * is FFmpeg through PyAV — far more than a browser plays.
+ *
+ * Kept apart from the sets above, which say how a *result* is put on screen.
+ * A voice memo is an `.m4a`; a phone video can be a `.3gp`; a Windows
+ * recording a `.wma`. None of those need to play in a browser to be a
+ * reference, and refusing them was refusing the files people actually have.
+ *
+ * A GIF is both a picture and a clip: whichever slot it is put in.
+ */
+const REFERENCE_EXTENSIONS: Record<MediaKind, readonly string[]> = {
+  image: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'heic', 'heif', 'avif'],
+  video: [
+    'mp4',
+    'm4v',
+    'mov',
+    'webm',
+    'mkv',
+    'avi',
+    'ogv',
+    'wmv',
+    'mpg',
+    'mpeg',
+    '3gp',
+    'flv',
+    'mts',
+    'm2ts',
+    'gif',
+  ],
+  audio: [
+    'm4a',
+    'aac',
+    'mp3',
+    'wav',
+    'flac',
+    'ogg',
+    'oga',
+    'opus',
+    'aif',
+    'aiff',
+    'wma',
+    'caf',
+    'amr',
+    'weba',
+  ],
+};
+
+/** The kinds of slot a file can go in, by its extension. Empty for one it does not say. */
+export function referenceKindsOf(filename: string): MediaKind[] {
+  const extension = extensionOf(filename);
+  if (!extension) return [];
+  return (Object.keys(REFERENCE_EXTENSIONS) as MediaKind[]).filter((kind) =>
+    REFERENCE_EXTENSIONS[kind].includes(extension),
+  );
+}
+
+/**
+ * The `accept` list for a slot's file chooser: the type family, and every
+ * extension by name.
+ *
+ * The family alone is not enough. What a file *is* comes from the operating
+ * system's own registry, and that is often wrong: Windows commonly files
+ * `.m4a` under `video/mp4`, so a chooser asked for `audio/*` hid every voice
+ * memo. Naming the extensions shows them whatever the registry says.
+ */
+export function acceptFor(kind: MediaKind): string {
+  return [`${kind}/*`, ...REFERENCE_EXTENSIONS[kind].map((extension) => `.${extension}`)].join(',');
+}
 
 /** The extension, lowercased, without the dot. */
 export function extensionOf(filename: string): string {

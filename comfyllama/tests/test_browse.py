@@ -391,6 +391,17 @@ class TestMediaKinds(BrowseTestCase):
         self.assertEqual(self.names("video"), {"clip.mp4"})
         self.assertEqual(self.names("audio"), {"song.wav"})
 
+    def test_the_files_people_actually_have_are_listed(self):
+        # A voice memo, a Windows recording, a phone clip: decoded by FFmpeg
+        # like any other, and refused only because nobody had listed them.
+        for name in ("memo.m4a", "take.wma", "note.amr", "Voice.M4A"):
+            self.write(self.root, name, size=10)
+        self.write(self.root, "phone.3gp", size=10)
+        audio = self.names("audio")
+        self.assertTrue({"memo.m4a", "take.wma", "note.amr", "Voice.M4A"} <= audio, audio)
+        self.assertIn("phone.3gp", self.names("video"))
+        self.assertNotIn("memo.m4a", self.names("video"))
+
     def test_nothing_lists_files_that_are_not_media(self):
         for kind in ("image", "video", "audio"):
             self.assertNotIn("readme.md", self.names(kind), kind)

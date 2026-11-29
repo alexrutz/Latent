@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 import type { ReadableStream as WebReadableStream } from 'node:stream/web';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 
-import { contentTypeOf, mediaKindOf } from '@latent/shared';
+import { contentTypeOf, mediaKindOf, referenceKindsOf } from '@latent/shared';
 import type { ComfyImageRef, MediaKind, UploadImageResponse } from '@latent/shared';
 
 import { ComfyError } from '../comfy/client.js';
@@ -628,11 +628,15 @@ function uniqueName(original: string): string {
  */
 export function uploadKindOf(mimetype: string, filename: string): MediaKind | null {
   const family = mimetype.split('/')[0];
-  if (family === 'image' || family === 'video' || family === 'audio') return family;
-  // No useful type: trust a name that says what it is, and nothing else.
-  if (!/\.[a-z0-9]+$/i.test(filename)) return null;
-  const kind = mediaKindOf(filename);
-  return kind === 'image' && !/\.(png|jpe?g|webp|gif|bmp|tiff?|heic|heif|avif)$/i.test(filename)
-    ? null
-    : kind;
+  const byType = family === 'image' || family === 'video' || family === 'audio' ? family : null;
+  /*
+   * The name first, when it says. The type comes from the sender's operating
+   * system, and Windows often files an `.m4a` under `video/mp4` — which made a
+   * voice memo a video, refused by the sound slot it was chosen for.
+   */
+  const byName = referenceKindsOf(filename);
+  if (byName.length === 1) return byName[0]!;
+  // A GIF is a picture or a clip; the type, if it is one of the two, decides.
+  if (byName.length > 1) return byType && byName.includes(byType) ? byType : byName[0]!;
+  return byType;
 }

@@ -6935,7 +6935,10 @@ test.describe('uploading a reference clip', () => {
     await expect(slot.getByText('clip.mp4', { exact: true })).toBeVisible();
     await expect(slot.getByRole('button', { name: 'Replace' })).toBeVisible();
     // The phone's chooser is told to offer videos.
-    await expect(slot.locator('input[type="file"]')).toHaveAttribute('accept', 'video/*');
+    await expect(slot.locator('input[type="file"]')).toHaveAttribute(
+      'accept',
+      /^video\/\*,.*\.mov/,
+    );
 
     // A picture in a video slot is turned away, saying why.
     await slot.locator('input[type="file"]').setInputFiles({
@@ -6958,7 +6961,22 @@ test.describe('uploading a reference clip', () => {
 
     // And a picture slot still asks for pictures.
     const picture = page.getByTestId('image-drop').filter({ hasText: 'Picture 1' });
-    await expect(picture.locator('input[type="file"]')).toHaveAttribute('accept', 'image/*');
+    await expect(picture.locator('input[type="file"]')).toHaveAttribute('accept', /^image\/\*,/);
+
+    /*
+     * A voice memo in a sound slot. Windows often calls an `.m4a` a video, and
+     * a chooser asked only for `audio/*` hid it — so the extensions are named,
+     * and the name is believed over the type.
+     */
+    const sound = page.getByTestId('image-drop').filter({ hasText: 'Audio 1' });
+    await expect(sound.locator('input[type="file"]')).toHaveAttribute('accept', /\.m4a(,|$)/);
+    await sound.locator('input[type="file"]').setInputFiles({
+      name: 'memo.m4a',
+      mimeType: 'video/mp4',
+      buffer: Buffer.from('not really a recording'),
+    });
+    await expect(sound.getByText(/this slot takes/)).toHaveCount(0);
+    await expect(sound.getByText(/_memo\.m4a$/).first()).toBeVisible();
 
     // An empty slot's buttons keep to one row too: Upload is no wider than Replace.
     const empty = page.getByTestId('image-drop').filter({ hasText: 'Picture 2' });

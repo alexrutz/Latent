@@ -1,6 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
-import { batchPosition, browseKindOf, pruneBatches } from '@latent/shared';
+import {
+  acceptFor,
+  batchPosition,
+  browseKindOf,
+  pruneBatches,
+  referenceKindsOf,
+} from '@latent/shared';
 import type { InputImage, ParamField, WidgetValue } from '@latent/shared';
 
 import { api, browseThumbUrl, imageUrl, inputImageUrl } from '../api/client';
@@ -180,6 +186,23 @@ function mediaKindOf(file: File): 'image' | 'video' | 'audio' | null {
   return family === 'image' || family === 'video' || family === 'audio' ? family : null;
 }
 
+/**
+ * Whether a file can go in a slot of this kind, and if not, what it is.
+ *
+ * Its name first: the type the browser reports comes from the operating
+ * system's registry, which on Windows often calls an `.m4a` a video. A name
+ * that says nothing falls back to the type, and a file with neither is let
+ * through for the server to judge.
+ */
+function fitFor(file: File, kind: 'image' | 'video' | 'audio') {
+  const named = referenceKindsOf(file.name);
+  if (named.length > 0) return { fits: named.includes(kind), is: named[0]! };
+  // No type at all is for the server to judge; a type that is not media is not.
+  if (!file.type) return { fits: true, is: null };
+  const typed = mediaKindOf(file);
+  return { fits: typed === kind, is: typed };
+}
+
 export function ImageField({
   field,
   value,
@@ -260,10 +283,13 @@ export function ImageField({
    */
   const accept = (file: File) => {
     setError(null);
-    const fileKind = mediaKindOf(file);
-    if (fileKind && fileKind !== kind) {
+    const { fits, is: fileKind } = fitFor(file, kind);
+    if (!fits) {
+      const wanted = noun === 'image' ? 'a picture' : `a ${noun}`;
       setError(
-        `That is ${fileKind === 'image' ? 'a picture' : fileKind === 'video' ? 'a video' : 'a sound'}; this slot takes ${noun === 'image' ? 'a picture' : `a ${noun}`}.`,
+        fileKind
+          ? `That is ${fileKind === 'image' ? 'a picture' : fileKind === 'video' ? 'a video' : 'a sound'}; this slot takes ${wanted}.`
+          : `That file is not ${wanted}.`,
       );
       return;
     }
@@ -316,7 +342,7 @@ export function ImageField({
       if (files.length > 1) void acceptMany(files);
       else if (files[0]) accept(files[0]);
     },
-    { accept: `${kind}/` },
+    { accept: (file) => fitFor(file, kind).fits },
   );
 
   /** Up to ComfyUI's input folder, as the value the slot holds for it. */
@@ -357,7 +383,7 @@ export function ImageField({
   const acceptMany = async (files: File[]) => {
     setError(null);
     // A file the browser gave no type is sent and left to the server to judge.
-    const fitting = files.filter((file) => file.type === '' || mediaKindOf(file) === kind);
+    const fitting = files.filter((file) => fitFor(file, kind).fits);
     const notes: string[] = [];
     if (fitting.length < files.length) {
       const left = files.length - fitting.length;
@@ -601,7 +627,7 @@ export function ImageField({
         type="file"
         // The slot's own kind: asking for images on a clip slot is what hid
         // every video in the phone's library.
-        accept={kind === 'video' ? 'video/*' : kind === 'audio' ? 'audio/*' : 'image/*'}
+        accept={acceptFor(kind)}
         // Several at once become the slot's list, one per run.
         multiple
         className="hidden"

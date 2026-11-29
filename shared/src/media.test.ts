@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  acceptFor,
   contentTypeOf,
   formatDuration,
   formatTrackLength,
@@ -12,6 +13,7 @@ import {
   playsInVideoElement,
   producesAudio,
   producesVideo,
+  referenceKindsOf,
 } from './media.js';
 
 describe('what an output is', () => {
@@ -161,5 +163,26 @@ describe('a workflow that ends in a sound', () => {
     // And a picture workflow is not a sound one, which is the mistake that
     // would put a player where a thumbnail belongs.
     expect(producesVideo({ '2': { class_type: 'SaveAudio' } })).toBe(false);
+  });
+});
+
+describe('what a reference slot takes', () => {
+  it('reads a voice memo as a sound, whatever else it might be called', () => {
+    expect(referenceKindsOf('Voice Memo 12.m4a')).toEqual(['audio']);
+    expect(referenceKindsOf('recording.WMA')).toEqual(['audio']);
+    expect(referenceKindsOf('clip.3gp')).toEqual(['video']);
+  });
+
+  it('lets a GIF be a picture or a clip, and says nothing for an unknown file', () => {
+    expect(referenceKindsOf('loop.gif').sort()).toEqual(['image', 'video']);
+    expect(referenceKindsOf('notes.txt')).toEqual([]);
+    expect(referenceKindsOf('no-extension')).toEqual([]);
+  });
+
+  it('names the extensions in the chooser, not only the family', () => {
+    const audio = acceptFor('audio').split(',');
+    expect(audio[0]).toBe('audio/*');
+    expect(audio).toContain('.m4a');
+    expect(acceptFor('video').split(',')).toContain('.mov');
   });
 });
