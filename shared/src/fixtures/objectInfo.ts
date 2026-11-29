@@ -704,6 +704,22 @@ export const objectInfoFixture: ObjectInfo = {
     output: ['INT'],
     input: { required: { value: ['INT', { default: 0 }] } },
   },
+  /** KJNodes' Model Preview Override: previews a video model's frames itself. */
+  ModelPreviewOverrideKJ: {
+    display_name: 'Model Preview Override KJ',
+    output: ['MODEL'],
+    input: {
+      required: {
+        model: ['MODEL'],
+        max_resolution: ['INT', { default: 1024, min: 0, max: 4096 }],
+        jpeg_quality: ['INT', { default: 80, min: 1, max: 100 }],
+        suppress_default_preview: ['BOOLEAN', { default: true }],
+        preview_frames: ['INT', { default: 1, min: 1, max: 1024 }],
+        preview_fps: ['INT', { default: 12, min: 1, max: 60 }],
+      },
+      optional: { vae: ['VAE'], tiny_vae: [['none', 'taeh3_2d_kijai.safetensors']] },
+    },
+  },
   LoadImageFromFolder: {
     display_name: 'Load Image (Folder Browser)',
     output: ['IMAGE', 'MASK', 'STRING'],

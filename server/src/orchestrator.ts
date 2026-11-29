@@ -246,6 +246,8 @@ export class Orchestrator {
 
   /** Timing for the sampler pass in progress, and when the current node began. */
   private stepTiming: StepTiming | null = null;
+  /** This run's previews come from KJNodes' override, not ComfyUI's own. */
+  private overridePreviews = false;
   private nodeStartedAt = 0;
   /** Duration of the last run that finished, so the next one has a yardstick. */
   private lastRunMs: number | null = null;
@@ -404,7 +406,11 @@ export class Orchestrator {
     });
 
     this.socket.on('message', (message) => this.onComfyMessage(message));
-    this.socket.on('preview', (frame) => this.hub.broadcastBinary(frame.data));
+    this.socket.on('preview', (frame) => {
+      // A run with KJNodes' preview override has its own previews; ComfyUI's
+      // frames in between would make the two take turns on the screen.
+      if (!this.overridePreviews) this.hub.broadcastBinary(frame.data);
+    });
   }
 
   async stop(): Promise<void> {
@@ -631,6 +637,9 @@ export class Orchestrator {
       case 'progress_state':
         this.onProgressState(message.data);
         break;
+      case 'kj_preview_override':
+        this.onOverridePreview(message.data);
+        break;
       case 'execution_success':
         this.finishPrompt(
           (message.data as { prompt_id?: string } | undefined)?.prompt_id,
@@ -667,6 +676,7 @@ export class Orchestrator {
 
   private onExecutionStart(message: ComfyExecutionStartMessage): void {
     const promptId = message.data.prompt_id;
+    this.overridePreviews = false;
     const tracked = this.tracked.get(promptId);
     // Unknown prompt + a submit in flight means this is almost certainly ours,
     // just faster than its own HTTP response. Otherwise it was queued from
@@ -737,6 +747,26 @@ export class Orchestrator {
     this.nodeStartedAt = Date.now();
     this.updateStats();
     this.pushState(true);
+  }
+
+  /**
+   * A preview from KJNodes' Model Preview Override, the one a MiniMax H3 or
+   * LTX workflow shows on its sampler in ComfyUI.
+   *
+   * It arrives as its own message rather than as ComfyUI's binary preview:
+   * base64 in JSON, and for a video model usually a short MP4 of the frames
+   * so far rather than a still. Decoded and sent down the same channel as
+   * every other preview — the phone tells an MP4 from a picture by its header
+   * — so it lands in the same frame, in the Generating sheet and the bar.
+   */
+  private onOverridePreview(data: unknown): void {
+    if (!this.state.job) return;
+    const image = (data as { image?: unknown } | null)?.image;
+    if (typeof image !== 'string' || image.length === 0) return;
+    const bytes = Buffer.from(image, 'base64');
+    if (bytes.length === 0) return;
+    this.overridePreviews = true;
+    this.hub.broadcastBinary(bytes);
   }
 
   /**

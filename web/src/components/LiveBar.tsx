@@ -8,6 +8,7 @@ import { formatSeconds, formatStepRate } from '../lib/format';
 import { useTicker } from '../lib/useTicker';
 import { useLiveStore } from '../state/live';
 import { Still } from './ImageViewer';
+import { LivePreview } from './LivePreview';
 import { RatingStars } from './RatingStars';
 import { Button, cn, ErrorNote, Sheet } from './ui';
 
@@ -115,7 +116,7 @@ export function LiveBar({ inline = false }: { inline?: boolean } = {}) {
       <div className="space-y-4">
         <PreviewFrame testId="live-preview-frame">
           {previewUrl ? (
-            <img
+            <LivePreview
               src={previewUrl}
               alt="Live preview"
               className="absolute inset-0 size-full object-contain"
@@ -209,12 +210,10 @@ export function LiveBar({ inline = false }: { inline?: boolean } = {}) {
         >
           <div className="flex items-center gap-3">
             <div className="size-9 shrink-0 overflow-hidden rounded-lg bg-surface-2">
-              {(previewUrl ?? holdover) ? (
-                <img
-                  src={previewUrl ?? (holdover as string)}
-                  alt=""
-                  className="size-full object-cover"
-                />
+              {previewUrl ? (
+                <LivePreview src={previewUrl} alt="" className="size-full object-cover" />
+              ) : holdover ? (
+                <img src={holdover} alt="" className="size-full object-cover" />
               ) : (
                 <div className="grid size-full animate-pulse place-items-center text-xs opacity-40">
                   ●
@@ -344,7 +343,7 @@ export function RunProgress({
         */}
         <div className="size-11 shrink-0 overflow-hidden rounded-lg bg-surface-3">
           {mine && previewUrl ? (
-            <img src={previewUrl} alt="" className="size-full object-cover" />
+            <LivePreview src={previewUrl} alt="" className="size-full object-cover" />
           ) : (
             <div className="grid size-full animate-pulse place-items-center text-xs opacity-40">
               ●

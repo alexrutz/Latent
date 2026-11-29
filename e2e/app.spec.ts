@@ -6928,6 +6928,47 @@ test.describe('watching the picture form', () => {
     await resetState();
   });
 
+  /*
+   * KJNodes' Model Preview Override — the preview an H3 workflow shows on its
+   * sampler in ComfyUI — sends its own message: a short MP4 of the frames so
+   * far, or a still. Latent used to ignore it, and with ComfyUI's own preview
+   * suppressed by the node the sheet showed nothing at all.
+   */
+  for (const [frames, tag] of [
+    [9, 'VIDEO'],
+    [1, 'IMG'],
+  ] as const) {
+    test(`shows the preview override's ${tag === 'VIDEO' ? 'clip' : 'still'} in the sheet`, async ({
+      page,
+    }) => {
+      const graph = JSON.parse(JSON.stringify(sd15Txt2Img)) as Record<
+        string,
+        { class_type: string; inputs: Record<string, unknown>; _meta?: { title: string } }
+      >;
+      graph['3']!.inputs.steps = 60;
+      graph['20'] = {
+        class_type: 'ModelPreviewOverrideKJ',
+        inputs: { model: ['4', 0], preview_frames: frames, suppress_default_preview: true },
+      };
+      await withApi(async (ctx) => {
+        await ctx.patch('/api/settings', { data: { livePreview: 'none' } });
+        await ctx.post('/api/workflows', { data: { name: WORKFLOW_NAME, graph } });
+      });
+
+      await open(page, '/');
+      await page.getByPlaceholder('Describe the image…').fill('a dancer mid-turn');
+      await page.getByRole('button', { name: /^Generate/ }).click();
+      await page.getByRole('button', { name: 'Generation progress' }).click();
+
+      const sheet = page.getByRole('dialog', { name: 'Generating' });
+      const preview = sheet.getByRole('img', { name: 'Live preview' });
+      await expect(preview).toBeVisible({ timeout: 30_000 });
+      expect(await preview.evaluate((element) => element.tagName)).toBe(tag);
+      await sheet.getByRole('button', { name: 'Cancel this run' }).click();
+      await withApi((ctx) => ctx.patch('/api/settings', { data: { livePreview: 'auto' } }));
+    });
+  }
+
   test('shows the live preview while the sampler runs, and offers the choice in Settings', async ({
     page,
   }) => {

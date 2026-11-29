@@ -69,7 +69,7 @@ export function useLiveSocket(enabled: boolean): void {
         if (!current()) return;
         // Binary frames are sampler previews; everything else is JSON.
         if (event.data instanceof Blob) {
-          setPreview(event.data);
+          void setPreview(event.data);
           return;
         }
         try {

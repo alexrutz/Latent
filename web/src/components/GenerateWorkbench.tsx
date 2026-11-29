@@ -7,6 +7,7 @@ import { useTicker } from '../lib/useTicker';
 import { useGridSettings } from '../state/grid';
 import { useLiveStore } from '../state/live';
 import { Still, Thumb, type ViewerEntry } from './ImageViewer';
+import { LivePreview } from './LivePreview';
 import { remainingEta, sinceUpdate } from './LiveBar';
 import { ViewerWithActions } from './ViewerWithActions';
 import { cn, Spinner } from './ui';
@@ -180,7 +181,7 @@ function Stage({
           style={{ width: 'min(100cqw, calc(100cqh * 5 / 6))' }}
         >
           {previewUrl ? (
-            <img
+            <LivePreview
               src={previewUrl}
               alt="Live preview"
               className="absolute inset-0 size-full object-contain"

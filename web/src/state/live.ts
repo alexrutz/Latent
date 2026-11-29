@@ -19,6 +19,11 @@ interface LiveStore {
   queue: QueueState;
   /** Object URL of the most recent sampler preview frame. */
   previewUrl: string | null;
+  /**
+   * What that preview is: a still, or a short clip — KJNodes' preview override
+   * sends a video model's frames so far as an MP4. See `previewKindOf`.
+   */
+  previewKind: PreviewKind;
   /** Generations that changed, so screens can react without polling. */
   lastGeneration: GenerationRecord | null;
   /**
@@ -31,7 +36,7 @@ interface LiveStore {
   finished: GenerationRecord | null;
 
   applyEvent: (event: ServerEvent) => void;
-  setPreview: (blob: Blob) => void;
+  setPreview: (blob: Blob) => Promise<void>;
   clearPreview: () => void;
   dismissFinished: () => void;
   setSocketConnected: (connected: boolean) => void;
@@ -45,12 +50,35 @@ const initialLive: LiveState = {
   lastError: null,
 };
 
+export type PreviewKind = 'image' | 'video';
+
+let previewSequence = 0;
+
+/**
+ * Whether a preview's bytes are a clip rather than a picture.
+ *
+ * They arrive with no type, and an `<img>` sniffs JPEG, PNG and WebP — animated
+ * WebP included — by itself. An MP4 it cannot play, and that is what the
+ * preview override sends for a video model. An MP4 opens with a box whose type,
+ * at bytes 4–8, is `ftyp`.
+ */
+export async function previewKindOf(blob: Blob): Promise<PreviewKind> {
+  try {
+    const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+    const box = String.fromCharCode(...head.subarray(4, 8));
+    return box === 'ftyp' ? 'video' : 'image';
+  } catch {
+    return 'image';
+  }
+}
+
 export const useLiveStore = create<LiveStore>((set, get) => ({
   socketConnected: false,
   live: initialLive,
   liveAt: 0,
   queue: { running: [], pending: [] },
   previewUrl: null,
+  previewKind: 'image',
   lastGeneration: null,
   finished: null,
 
@@ -116,10 +144,17 @@ export const useLiveStore = create<LiveStore>((set, get) => ({
 
   dismissFinished: () => set({ finished: null }),
 
-  setPreview: (blob) => {
+  setPreview: async (blob) => {
+    // Read before anything is shown, and a later frame may overtake this one
+    // while it is read: only the newest is kept.
+    const sequence = ++previewSequence;
+    const kind = await previewKindOf(blob);
+    if (sequence !== previewSequence) return;
     const previous = get().previewUrl;
-    const url = URL.createObjectURL(blob);
-    set({ previewUrl: url });
+    const url = URL.createObjectURL(
+      kind === 'video' ? new Blob([blob], { type: 'video/mp4' }) : blob,
+    );
+    set({ previewUrl: url, previewKind: kind });
     // Previews arrive several times a second; without this the tab leaks a
     // blob per frame.
     if (previous) URL.revokeObjectURL(previous);

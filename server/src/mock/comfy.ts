@@ -90,6 +90,16 @@ export interface MockComfy {
 
 const OUTPUT_SIZE = 384;
 const PREVIEW_SIZE = 96;
+/**
+ * The start of an MP4 — the box that says what it is, `ftyp` — which is all
+ * the phone reads to decide it has a clip rather than a picture. Not playable,
+ * and not meant to be: the test is that it is offered to a video element.
+ */
+const MP4_HEADER = Buffer.concat([
+  Buffer.from([0, 0, 0, 0x18]),
+  Buffer.from('ftypisom', 'ascii'),
+  Buffer.alloc(12),
+]);
 
 export function createMockComfy(options: MockComfyOptions = {}): MockComfy {
   const outputSize = options.outputSize ?? OUTPUT_SIZE;
@@ -230,6 +240,9 @@ export function createMockComfy(options: MockComfyOptions = {}): MockComfy {
     const previewsEnabled = previewsFor(extraData);
     const seed = seedOf(workflow);
     const order = executionOrder(workflow);
+    const override = Object.values(workflow).find(
+      (node) => node?.class_type === 'ModelPreviewOverrideKJ',
+    );
     const outputs: HistoryEntry['outputs'] = {};
 
     send(clientId, 'execution_start', { prompt_id: promptId, timestamp: Date.now() });
@@ -254,7 +267,26 @@ export function createMockComfy(options: MockComfyOptions = {}): MockComfy {
             value: step,
             max: steps,
           });
-          if (previewsEnabled && step % 2 === 0) {
+          if (override && step % 2 === 0) {
+            /*
+             * KJNodes' Model Preview Override: its own message, base64 in
+             * JSON, whatever the preview method — an MP4 of the frames so far
+             * when it animates, a still otherwise — and ComfyUI's own preview
+             * suppressed, as the node does by default.
+             */
+            const frames = Number(override.inputs?.preview_frames ?? 1);
+            const bytes =
+              frames > 1
+                ? MP4_HEADER
+                : renderPlaceholder(PREVIEW_SIZE, PREVIEW_SIZE, seed, step / steps);
+            send(clientId, 'kj_preview_override', {
+              node_id: nodeId,
+              image: bytes.toString('base64'),
+              mime: frames > 1 ? 'video/mp4' : 'image/jpeg',
+              step,
+              total: steps,
+            });
+          } else if (previewsEnabled && step % 2 === 0) {
             sendBinary(clientId, renderPlaceholder(PREVIEW_SIZE, PREVIEW_SIZE, seed, step / steps));
           }
         }
