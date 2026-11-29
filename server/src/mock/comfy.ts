@@ -248,6 +248,28 @@ export function createMockComfy(options: MockComfyOptions = {}): MockComfy {
     send(clientId, 'execution_start', { prompt_id: promptId, timestamp: Date.now() });
     send(clientId, 'execution_cached', { prompt_id: promptId, nodes: [], timestamp: Date.now() });
 
+    /*
+     * A run that fails, for the screens that list failures: a prompt asking
+     * for one with `[fail]` ends the way a node raising does in ComfyUI —
+     * `execution_error`, naming the node and what it said.
+     */
+    if (JSON.stringify(workflow).includes('[fail]')) {
+      await sleep(stepDelayMs);
+      send(clientId, 'execution_error', {
+        prompt_id: promptId,
+        node_id: order[0] ?? null,
+        node_type: 'LlamaServerConnect',
+        exception_message: 'Could not reach llama-server at 127.0.0.1:8093',
+        exception_type: 'RuntimeError',
+      });
+      history.set(promptId, {
+        prompt: [0, promptId, workflow, extraData, []],
+        outputs,
+        status: { status_str: 'error', completed: false, messages: [] },
+      });
+      return;
+    }
+
     for (const nodeId of order) {
       if (interrupted) break;
       const node = workflow[nodeId];

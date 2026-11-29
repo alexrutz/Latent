@@ -252,6 +252,18 @@ export function registerGalleryRoutes(app: FastifyInstance, ctx: AppContext): vo
    * ComfyUI's output directory — deleting a user's files from a phone tap is
    * not this app's call to make.
    */
+  /*
+   * Runs that failed without a picture, with their errors — out of the
+   * gallery, and listed on the Queue screen instead.
+   */
+  app.get<{ Querystring: { limit?: string } }>('/api/generations/failed', async (request) => ({
+    items: ctx.store.listFailedGenerations(Number(request.query.limit) || 50),
+  }));
+
+  app.delete('/api/generations/failed', async () => ({
+    cleared: ctx.store.clearFailedGenerations(),
+  }));
+
   app.delete<{ Params: { id: string } }>('/api/gallery/:id', async (request, reply) => {
     const record = ctx.store.getGeneration(request.params.id);
     if (!record) return reply.code(404).send({ error: 'Generation not found' });

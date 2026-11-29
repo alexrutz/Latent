@@ -577,3 +577,79 @@ describe('reading a stored workflow', () => {
     target.close();
   });
 });
+
+/*
+ * The gallery is pictures. A run that failed — a llama-server that was down —
+ * or one still waiting, or one ComfyUI forgot, used to sit in it as a tile
+ * saying so. Failed ones are listed, with their errors, on the Queue screen.
+ */
+describe('what the gallery lists, and where failures go', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  const setUp = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'latent-db-'));
+    dirs.push(dir);
+    const subject = new Store(join(dir, 'test.db'));
+    const run = (id: string) =>
+      subject.insertGeneration({
+        id,
+        promptId: `p-${id}`,
+        workflowId: null,
+        workflowName: 'H3',
+        title: id,
+        values: {},
+        seeds: {},
+      });
+    const picture = (id: string) =>
+      subject.addImages(`p-${id}`, '9', [{ filename: `${id}.png`, subfolder: '', type: 'output' }]);
+    return { subject, run, picture };
+  };
+
+  it('lists only runs with pictures', () => {
+    const { subject, run, picture } = setUp();
+    run('done');
+    subject.setGenerationStatus('p-done', 'completed');
+    picture('done');
+    run('waiting');
+    run('rendering');
+    subject.setGenerationStatus('p-rendering', 'running');
+    run('broken');
+    subject.setGenerationStatus(
+      'p-broken',
+      'failed',
+      'LlamaServerConnect: Could not reach llama-server',
+    );
+    // A batch that failed partway keeps what it made.
+    run('partway');
+    picture('partway');
+    subject.setGenerationStatus('p-partway', 'failed', 'out of memory');
+
+    const listed = subject.listGenerations({ limit: 10 }).items.map((item) => item.id);
+    expect(listed.sort()).toEqual(['done', 'partway']);
+  });
+
+  it('lists the failures with their errors, and clears them', () => {
+    const { subject, run, picture } = setUp();
+    run('broken');
+    subject.setGenerationStatus(
+      'p-broken',
+      'failed',
+      'LlamaServerConnect: Could not reach llama-server',
+    );
+    run('partway');
+    picture('partway');
+    subject.setGenerationStatus('p-partway', 'failed', 'out of memory');
+
+    const failed = subject.listFailedGenerations();
+    expect(failed.map((item) => [item.id, item.error])).toEqual([
+      ['broken', 'LlamaServerConnect: Could not reach llama-server'],
+    ]);
+    expect(subject.clearFailedGenerations()).toBe(1);
+    expect(subject.listFailedGenerations()).toEqual([]);
+    // The one with a picture is a result, and stays.
+    expect(subject.getGeneration('partway')).not.toBeNull();
+  });
+});

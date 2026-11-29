@@ -36,7 +36,7 @@ export const TABS: Tab[] = [
   { to: '/gallery', label: 'Gallery', icon: '▦' },
   { to: '/favorites', label: 'Favourites', icon: '★' },
   { to: '/chat', label: 'Chat', icon: '✧' },
-  { to: '/queue', label: 'Queue', icon: '≡' },
+  { to: '/supervisor', label: 'Supervisor', icon: '⎔' },
   { to: '/settings', label: 'Settings', icon: '⚙' },
 ];
 
@@ -53,12 +53,14 @@ export const MORE: Tab[] = [
   { to: '/models', label: 'Models', icon: '◈' },
   { to: '/variation', label: 'Random', icon: '⁂' },
   { to: '/monitor', label: 'Monitor', icon: '∿' },
-  { to: '/supervisor', label: 'Supervisor', icon: '⎔' },
+  // In here rather than on the bar: what is running is on the live bar already,
+  // so this is where you come to edit the line, and to see what failed.
+  { to: '/queue', label: 'Queue', icon: '≡' },
   { to: '/study', label: 'Study', icon: '⊞' },
 ];
 
 /** Where the "more" tab sits, so Chat keeps the middle. */
-const MORE_AFTER = '/queue';
+const MORE_AFTER = '/supervisor';
 
 /**
  * The chat module's mark: a speech bubble with a spark in it.
@@ -168,6 +170,11 @@ export function BottomTabs({ raised = false }: { raised?: boolean } = {}) {
                     {tab.icon}
                   </span>
                   {tab.label}
+                  {tab.to === '/queue' && queueRemaining > 0 && (
+                    <span className="ml-auto grid min-w-4 place-items-center rounded-full bg-accent px-1 text-[10px] font-semibold text-white tabular-nums">
+                      {queueRemaining > 9 ? '9+' : queueRemaining}
+                    </span>
+                  )}
                 </button>
               </li>
             ))}
@@ -282,6 +289,12 @@ export function BottomTabs({ raised = false }: { raised?: boolean } = {}) {
                     <span className="max-w-full truncate px-px text-[8px] leading-none font-medium">
                       More
                     </span>
+                    {/* The queue's count, now that the queue is in here. */}
+                    {queueRemaining > 0 && (
+                      <span className="absolute top-1.5 right-[calc(50%-0.95rem)] grid size-3.5 place-items-center rounded-full bg-accent text-[9px] font-semibold text-white">
+                        {queueRemaining > 9 ? '9+' : queueRemaining}
+                      </span>
+                    )}
                   </button>
                 </li>
               )}

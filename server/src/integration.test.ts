@@ -2224,14 +2224,16 @@ describe('random prompt mode', () => {
       expect(config.enabled).toBe(true);
       expect(config.minBlocks).toBe(2);
 
-      await api('/api/generate', {
-        method: 'POST',
-        body: JSON.stringify({
-          workflowId,
-          values: { '6.text': 'a lighthouse', '3.steps': 40 },
-          batchCount: 6,
+      const generated = await json<{ generationIds: string[] }>(
+        api('/api/generate', {
+          method: 'POST',
+          body: JSON.stringify({
+            workflowId,
+            values: { '6.text': 'a lighthouse', '3.steps': 40 },
+            batchCount: 6,
+          }),
         }),
-      });
+      );
 
       const queue = await waitFor(async () => {
         const state = await json<QueueState>(api('/api/queue'));
@@ -2263,8 +2265,11 @@ describe('random prompt mode', () => {
 
       // The drawn prompt is what got submitted, so it is what the history records
       // — otherwise a result you liked could never be reproduced.
-      const page = await json<GalleryPage>(api('/api/gallery?limit=100'));
-      const stored = page.items.find((item) => item.title === titles[0]);
+      // Read by id: a run still in the queue is not in the gallery, which is pictures.
+      const records = await Promise.all(
+        generated.generationIds.map((id) => json<GenerationRecord>(api(`/api/gallery/${id}`))),
+      );
+      const stored = records.find((record) => record.title === titles[0]);
       expect(stored).toBeDefined();
       expect(String(stored?.values['6.text'])).toBe(stored?.title);
     } finally {

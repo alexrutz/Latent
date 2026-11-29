@@ -44,6 +44,7 @@ export const queryKeys = {
   models: (folder: string) => ['models', folder] as const,
   workflow: (id: string) => ['workflow', id] as const,
   gallery: (workflowId?: string | null) => ['gallery', workflowId ?? 'all'] as const,
+  failed: ['failed-generations'] as const,
   settings: ['settings'] as const,
   connections: ['connections'] as const,
   favorites: ['favorites'] as const,
@@ -552,6 +553,11 @@ export function useRateImage() {
   );
 }
 
+/** Runs that failed without a picture — what the gallery leaves out. */
+export function useFailedGenerations() {
+  return useQuery({ queryKey: queryKeys.failed, queryFn: api.failedGenerations });
+}
+
 export function useArchiveStats() {
   return useQuery({ queryKey: queryKeys.archiveStats, queryFn: api.archiveStats });
 }
@@ -571,6 +577,9 @@ export function useLiveCacheSync(): void {
   useEffect(() => {
     if (!lastGeneration) return;
     void client.invalidateQueries({ queryKey: ['gallery'] });
+    if (lastGeneration.status === 'failed') {
+      void client.invalidateQueries({ queryKey: queryKeys.failed });
+    }
   }, [lastGeneration, client]);
 
   /*

@@ -1,9 +1,11 @@
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 
 import { primaryParams } from '@latent/shared';
-import type { QueueEntry } from '@latent/shared';
+import type { GenerationRecord, QueueEntry } from '@latent/shared';
 
 import { api } from '../api/client';
+import { queryKeys, useFailedGenerations } from '../api/queries';
 import { Toggle } from '../components/ParamControl';
 import { Button, Card, cn, EmptyState, ErrorNote, Spinner } from '../components/ui';
 import { formatSeconds, formatStepRate } from '../lib/format';
@@ -86,7 +88,9 @@ export function QueueScreen() {
                 </span>
               )}
               {job?.stats.etaMs != null && (
-                <span className="tabular-nums text-muted">{formatSeconds(job.stats.etaMs)} left</span>
+                <span className="tabular-nums text-muted">
+                  {formatSeconds(job.stats.etaMs)} left
+                </span>
               )}
             </span>
           }
@@ -129,7 +133,70 @@ export function QueueScreen() {
           ComfyUI runs jobs in the order they were queued. Its API has no way to reorder them.
         </p>
       )}
+
+      <FailedRuns />
     </div>
+  );
+}
+
+/**
+ * Runs that failed, with what went wrong.
+ *
+ * Kept out of the gallery, which is for pictures — a "Failed" tile there said
+ * that something had gone wrong and cut off the one sentence saying what. Here
+ * the error is whole and can be selected and copied, next to when it happened
+ * and what was being made.
+ */
+function FailedRuns() {
+  const failed = useFailedGenerations();
+  const client = useQueryClient();
+  const [clearing, setClearing] = useState(false);
+  const runs = failed.data ?? [];
+  if (runs.length === 0) return null;
+
+  const clear = async () => {
+    setClearing(true);
+    try {
+      await api.clearFailedGenerations();
+      await client.invalidateQueries({ queryKey: queryKeys.failed });
+    } finally {
+      setClearing(false);
+    }
+  };
+
+  return (
+    <section aria-label="Failed runs" className="space-y-2 pt-3">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-muted">
+          Failed <span className="font-normal tabular-nums">{runs.length}</span>
+        </h2>
+        <Button variant="ghost" size="sm" busy={clearing} onClick={() => void clear()}>
+          Forget all
+        </Button>
+      </div>
+      {runs.map((run) => (
+        <FailedCard key={run.id} run={run} />
+      ))}
+    </section>
+  );
+}
+
+function FailedCard({ run }: { run: GenerationRecord }) {
+  const when = new Date(run.completedAt ?? run.createdAt).toLocaleString(undefined, {
+    dateStyle: 'short',
+    timeStyle: 'short',
+  });
+  return (
+    <Card className="space-y-1.5 border-danger/30">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="min-w-0 truncate text-sm font-medium">{run.title || run.workflowName}</p>
+        <span className="shrink-0 text-[11px] text-muted tabular-nums">{when}</span>
+      </div>
+      <p className="text-[11px] text-muted">{run.workflowName}</p>
+      <p className="text-xs break-words whitespace-pre-wrap text-danger select-text">
+        {run.error ?? 'It failed without saying why.'}
+      </p>
+    </Card>
   );
 }
 

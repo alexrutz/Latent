@@ -151,6 +151,12 @@ async function openModule(
   page: Page,
   label: 'Blocks' | 'Models' | 'Random' | 'Monitor' | 'Supervisor' | 'Study',
 ) {
+  // Supervisor is a tab of its own; the rest are behind More.
+  const tab = page.getByRole('link', { name: label, exact: true });
+  if (await tab.isVisible()) {
+    await tab.click();
+    return;
+  }
   await page.getByRole('button', { name: 'More modules' }).click();
   await page.getByTestId('more-menu').getByRole('button', { name: label }).click();
   await expect(page.getByTestId('more-menu')).toHaveCount(0);
@@ -185,6 +191,8 @@ async function resetState() {
       items: { id: string }[];
     };
     for (const item of gallery.items) await ctx.delete(`/api/gallery/${item.id}`);
+    // Failed runs are no longer in the gallery; they have their own list.
+    await ctx.delete('/api/generations/failed');
 
     const favorites = (await (await ctx.get('/api/favorites')).json()) as { id: string }[];
     for (const favorite of favorites) await ctx.delete(`/api/favorites/${favorite.id}`);
@@ -319,6 +327,22 @@ async function seedWorkflow(name = WORKFLOW_NAME) {
   await withApi(async (ctx) => {
     await ctx.post('/api/workflows', { data: { name, graph: sd15Txt2Img } });
   });
+}
+
+/**
+ * To the Queue screen: its own entry on a tablet's rail, under More on a phone.
+ */
+async function openQueue(page: Page) {
+  const link = page.getByRole('link', { name: 'Queue' });
+  if (await link.isVisible()) {
+    await link.click();
+    return;
+  }
+  await page.getByRole('button', { name: 'More modules' }).click();
+  await page
+    .getByTestId('more-menu')
+    .getByRole('button', { name: /^Queue/ })
+    .click();
 }
 
 async function importViaUi(page: Page, name: string, graph: unknown) {
@@ -481,6 +505,37 @@ test.describe('Latent on a phone', () => {
     );
   });
 
+  /*
+   * The gallery is pictures: a failed run is listed on the Queue screen, with
+   * its whole error, rather than as a "Failed" tile cut off mid-sentence.
+   */
+  test('keeps a failed run out of the gallery and lists it under the queue', async ({ page }) => {
+    await resetState();
+    await seedWorkflow();
+    await withApi((ctx) => ctx.delete('/api/generations/failed'));
+
+    await open(page, '/');
+    await page.getByPlaceholder('Describe the image…').fill('a ballroom [fail]');
+    await page.getByRole('button', { name: /^Generate/ }).click();
+    await page.getByRole('button', { name: 'Show what went wrong' }).click({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Dismiss' }).click();
+
+    await page.getByRole('link', { name: 'Gallery' }).click();
+    await expect(page.getByText('a ballroom [fail]')).toHaveCount(0);
+    await expect(page.getByText('Failed', { exact: true })).toHaveCount(0);
+
+    await openQueue(page);
+    const failed = page.getByRole('region', { name: 'Failed runs' });
+    await expect(failed.getByText('a ballroom [fail]')).toBeVisible();
+    await expect(
+      failed.getByText('LlamaServerConnect: Could not reach llama-server at 127.0.0.1:8093'),
+    ).toBeVisible();
+    await page.screenshot({ path: 'test-results/queue-failed.png' });
+
+    await failed.getByRole('button', { name: 'Forget all' }).click();
+    await expect(failed).toHaveCount(0);
+  });
+
   test('queues a batch and can clear it', async ({ page }) => {
     await resetState();
     await seedWorkflow();
@@ -489,7 +544,7 @@ test.describe('Latent on a phone', () => {
     await page.getByRole('button', { name: '4', exact: true }).click();
     await page.getByRole('button', { name: /^Generate/ }).click();
 
-    await page.getByRole('link', { name: 'Queue' }).click();
+    await openQueue(page);
     await expect(page.getByText(/in line/).first()).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: 'test-results/06-queue.png' });
 
@@ -1441,7 +1496,7 @@ test.describe('the phone ergonomics pass', () => {
     await page.getByPlaceholder('Describe the image…').fill('forty steps please');
     await page.getByRole('button', { name: /^Generate/ }).click();
 
-    await page.getByRole('link', { name: 'Queue' }).click();
+    await openQueue(page);
     const card = page.getByTestId('queue-card').first();
     await expect(card).toBeVisible({ timeout: 30_000 });
     await expect(card.locator('li', { hasText: 'Steps' })).toContainText('40');
@@ -1673,7 +1728,7 @@ test.describe('knowing what is happening', () => {
     await page.getByRole('button', { name: '4', exact: true }).click();
     await page.getByRole('button', { name: /^Generate/ }).click();
 
-    await page.getByRole('link', { name: 'Queue' }).click();
+    await openQueue(page);
     const cards = page.getByTestId('queue-card');
     await expect(cards.nth(1)).toBeVisible({ timeout: 30_000 });
 
@@ -1713,7 +1768,7 @@ test.describe('knowing what is happening', () => {
     await page.getByRole('button', { name: '4', exact: true }).click();
     await page.getByRole('button', { name: /^Generate/ }).click();
 
-    await page.getByRole('link', { name: 'Queue' }).click();
+    await openQueue(page);
     await expect(page.getByText(/in line/).first()).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: /^Clear/ }).click();
     await withApi((ctx) => ctx.post('/api/queue/interrupt'));
@@ -1844,7 +1899,7 @@ test.describe('random prompt mode', () => {
     await page.getByRole('button', { name: '4', exact: true }).click();
     await page.getByRole('button', { name: /^Generate/ }).click();
 
-    await page.getByRole('link', { name: 'Queue' }).click();
+    await openQueue(page);
     const cards = page.getByTestId('queue-card');
     await expect(cards.nth(2)).toBeVisible({ timeout: 30_000 });
 
@@ -2410,7 +2465,7 @@ test.describe('varying the parameters too', () => {
     await page.getByRole('button', { name: '4', exact: true }).click();
     await page.getByRole('button', { name: /^Generate/ }).click();
 
-    await page.getByRole('link', { name: 'Queue' }).click();
+    await openQueue(page);
     const cards = page.getByTestId('queue-card');
     await expect(cards.nth(2)).toBeVisible({ timeout: 30_000 });
 
@@ -6994,11 +7049,23 @@ test.describe('watching the picture form', () => {
     const frame = await sheet.getByTestId('live-preview-frame').boundingBox();
     expect(frame).not.toBeNull();
     expect(Math.abs(frame!.height / frame!.width - 6 / 5)).toBeLessThan(0.02);
-    // And the picture inside it, not spilling past it.
-    const shown = (await sheet.getByRole('img', { name: 'Live preview' }).boundingBox())!;
-    expect(shown.y).toBeGreaterThanOrEqual(frame!.y - 1);
-    expect(shown.y + shown.height).toBeLessThanOrEqual(frame!.y + frame!.height + 1);
-    expect(shown.x + shown.width).toBeLessThanOrEqual(frame!.x + frame!.width + 1);
+    // And the picture inside it, not spilling past it. Both read in the same
+    // frame: the sheet is still rising, and two reads catch it at two heights.
+    const inside = await sheet.evaluate((root) => {
+      const outer = root
+        .querySelector('[data-testid="live-preview-frame"]')!
+        .getBoundingClientRect();
+      const inner = root
+        .querySelector('[aria-label="Live preview"], img[alt="Live preview"]')!
+        .getBoundingClientRect();
+      return (
+        inner.top >= outer.top - 1 &&
+        inner.bottom <= outer.bottom + 1 &&
+        inner.right <= outer.right + 1 &&
+        inner.left >= outer.left - 1
+      );
+    });
+    expect(inside).toBe(true);
     await page.screenshot({ path: 'test-results/111-live-preview.png' });
     // Stop it early — what watching is for.
     await sheet.getByRole('button', { name: 'Cancel this run' }).click();
@@ -8865,9 +8932,9 @@ test.describe('the privacy cover', () => {
     expect(await onTop(picture)).toBe(false);
     await page.screenshot({ path: 'test-results/103-privacy-cover-viewer.png' });
 
-    await page.getByRole('link', { name: 'Queue' }).click();
+    await page.getByRole('link', { name: 'Supervisor' }).click();
     await expect(cover).toHaveCount(0);
-    await expect(page).toHaveURL(/\/queue$/);
+    await expect(page).toHaveURL(/\/supervisor$/);
   });
 
   /*
@@ -8900,9 +8967,9 @@ test.describe('the privacy cover', () => {
     await leave(page);
     await expect(page.getByTestId('privacy-cover')).toBeVisible();
 
-    await page.getByRole('link', { name: 'Queue' }).click();
+    await page.getByRole('link', { name: 'Supervisor' }).click();
     await expect(page.getByTestId('privacy-cover')).toHaveCount(0);
-    await expect(page).toHaveURL(/\/queue$/);
+    await expect(page).toHaveURL(/\/supervisor$/);
   });
 
   /*

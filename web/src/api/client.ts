@@ -920,6 +920,11 @@ export const api = {
   generation: (id: string) => request<GenerationRecord>(`/api/gallery/${id}`),
 
   deleteGeneration: (id: string) => request<void>(`/api/gallery/${id}`, { method: 'DELETE' }),
+  /** Runs that failed without a picture, with their errors. */
+  failedGenerations: () =>
+    request<{ items: GenerationRecord[] }>('/api/generations/failed').then((page) => page.items),
+  clearFailedGenerations: () =>
+    request<{ cleared: number }>('/api/generations/failed', { method: 'DELETE' }),
 
   /** Keep one picture indefinitely without rating it. */
   keepImage: (generationId: string, image: ComfyImageRef, kept: boolean) =>

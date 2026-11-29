@@ -1908,17 +1908,17 @@ export class Store {
     }
 
     /*
-     * A run you stopped on purpose is not a gallery entry.
+     * The gallery is pictures.
      *
-     * Cancelling used to leave a "cancelled" placeholder behind, so clearing a
-     * queue of eight filled the top of the gallery with eight tombstones for
-     * pictures that were never made. A cancel that landed mid-batch does keep
-     * whatever images it managed to produce — those are real results.
+     * A run with nothing to show is not an entry: cancelled ones used to leave
+     * a tombstone each, and failed and queued ones a tile saying so — a
+     * "Failed" card for a llama-server that was down, a "Queued" card for a run
+     * ComfyUI had long forgotten. What is running or waiting is on the live bar
+     * and the Queue screen, and what failed is listed there with its error
+     * (`listFailedGenerations`). A run that stopped or failed partway through
+     * a batch keeps whatever it did produce — those are real results.
      */
-    where.push(
-      `(status <> 'cancelled'
-        OR EXISTS (SELECT 1 FROM images WHERE images.generation_id = generations.id))`,
-    );
+    where.push('EXISTS (SELECT 1 FROM images WHERE images.generation_id = generations.id)');
 
     /*
      * A parameter study is not gallery material.
@@ -1954,6 +1954,37 @@ export class Store {
       items: page.map((row) => this.hydrateGeneration(row)),
       nextCursor: hasMore && last ? `${last.created_at}_${last.id}_${last.best_rating ?? 0}` : null,
     };
+  }
+
+  /**
+   * Runs that failed without producing anything, newest first.
+   *
+   * What the gallery no longer shows, kept where somebody looking for why a
+   * run did not happen will look: the Queue screen. A study's failed shots are
+   * the study's business.
+   */
+  listFailedGenerations(limit = 50): GenerationRecord[] {
+    const rows = this.db
+      .prepare<[number], GenerationRow>(
+        `SELECT * FROM generations
+          WHERE status = 'failed' AND source <> 'study'
+            AND NOT EXISTS (SELECT 1 FROM images WHERE images.generation_id = generations.id)
+          ORDER BY created_at DESC, id DESC
+          LIMIT ?`,
+      )
+      .all(Math.min(Math.max(limit, 1), 200));
+    return rows.map((row) => this.hydrateGeneration(row));
+  }
+
+  /** Forget the failed runs `listFailedGenerations` lists. How many went. */
+  clearFailedGenerations(): number {
+    return this.db
+      .prepare(
+        `DELETE FROM generations
+          WHERE status = 'failed' AND source <> 'study'
+            AND NOT EXISTS (SELECT 1 FROM images WHERE images.generation_id = generations.id)`,
+      )
+      .run().changes;
   }
 
   deleteImage(imageId: number): void {
