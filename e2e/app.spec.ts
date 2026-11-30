@@ -16,6 +16,7 @@ import {
   videoCombine,
   sd15Txt2ImgUi,
   subgraphVideoUi,
+  subgraphSwitchesUi,
   sd15WithLoraInput,
   uiFormatWorkflow,
   withLlamaServer,
@@ -534,6 +535,52 @@ test.describe('Latent on a phone', () => {
 
     await failed.getByRole('button', { name: 'Forget all' }).click();
     await expect(failed).toHaveCount(0);
+  });
+
+  /*
+   * A workflow's own switch panel — AusBoss's Workflow Switches, the whole
+   * interface of the MiniMax H3 Image workflow — as switches on the form, and
+   * doing on the way to ComfyUI what flipping them in the editor does.
+   */
+  test('turns a workflow’s switch panel into switches that do what they say', async ({ page }) => {
+    await resetState();
+    await importViaUi(page, 'switches', subgraphSwitchesUi);
+    await expect(page.getByRole('button', { name: 'Edit form' })).toBeVisible();
+
+    await open(page, '/');
+    await expect(page.getByText('Edit a picture', { exact: true })).toBeVisible();
+    // The choice shows what was saved.
+    await expect(page.getByRole('button', { name: /Strength\s*Strong/ })).toBeVisible();
+    await page.screenshot({ path: 'test-results/switches-form.png' });
+
+    const edit = page.getByRole('button', { name: /Edit a picture/ });
+    await expect(edit).toHaveAttribute('aria-pressed', 'false');
+    await edit.click();
+    await expect(edit).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: /^Generate/ }).click();
+
+    type Prompt = Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+    const sent = async (): Promise<Prompt | null> => {
+      const mock = await apiRequest.newContext({ baseURL: 'http://127.0.0.1:8188' });
+      const history = (await (await mock.get('/history')).json()) as Record<
+        string,
+        { prompt?: [number, string, Prompt] }
+      >;
+      return (
+        Object.values(history)
+          .map((entry) => entry.prompt?.[2])
+          .find(
+            (prompt): prompt is Prompt => prompt?.['10:100:200']?.inputs.text === 'make it snow',
+          ) ?? null
+      );
+    };
+    await expect.poll(async () => Boolean(await sent()), { timeout: 40_000 }).toBe(true);
+    const prompt = (await sent())!;
+    // The picture the switch brings back runs, and the panel never reaches ComfyUI.
+    expect(prompt['3']!.class_type).toBe('LoadImage');
+    expect(Object.values(prompt).map((node) => node.class_type)).not.toContain(
+      'Latent.WorkflowSwitches',
+    );
   });
 
   test('queues a batch and can clear it', async ({ page }) => {

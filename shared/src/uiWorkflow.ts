@@ -1,4 +1,6 @@
 import type { ApiWorkflow, NodeInputValue, ObjectInfo, WidgetValue } from './comfyTypes.js';
+import { CHOICE_INPUT, SWITCHES_CLASS } from './workflowSwitches.js';
+import type { SwitchEffect, SwitchItem, SwitchPanel } from './workflowSwitches.js';
 
 /**
  * Converting ComfyUI's *editor* format into the API format Latent runs.
@@ -326,6 +328,13 @@ export function uiToApiWorkflow(ui: UiWorkflow, objectInfo: ObjectInfo): ApiWork
         missing.add(node.type);
         continue;
       }
+      /*
+       * A node with no outputs that is not an output node can never run:
+       * ComfyUI only executes what an output needs. Packs register their
+       * callouts, notes and switch panels this way so the editor can draw
+       * them; converted, they were a form full of note text.
+       */
+      if ((definition.output ?? []).length === 0 && definition.output_node !== true) continue;
 
       const inputs: Record<string, NodeInputValue> = {};
       const connected = new Set<string>();
@@ -354,6 +363,7 @@ export function uiToApiWorkflow(ui: UiWorkflow, objectInfo: ObjectInfo): ApiWork
         _meta: {
           title: node.title ?? definition.display_name ?? node.type,
           ...(node.mode === 4 || scope.bypassed ? { bypassed: true } : {}),
+          ...(Object.keys(handed).length > 0 ? { promoted: Object.keys(handed) } : {}),
         },
       };
     }
@@ -369,6 +379,7 @@ export function uiToApiWorkflow(ui: UiWorkflow, objectInfo: ObjectInfo): ApiWork
   }
 
   for (const scope of scopes) relayFollowers(scope, api, resolveLink);
+  for (const scope of scopes) switchPanels(scope, api, insides);
 
   /*
    * A graph with nothing that saves or previews an image produces no output at
@@ -383,6 +394,143 @@ export function uiToApiWorkflow(ui: UiWorkflow, objectInfo: ObjectInfo): ApiWork
   }
 
   return api;
+}
+
+/** AusBoss's switch panel: drawn in the editor, never run. See `workflowSwitches`. */
+const SWITCH_PANEL = 'AUSBOSS_NODES_WorkflowSwitches';
+
+interface AusBossSwitch {
+  id?: number;
+  title?: string;
+  nodes?: number[];
+  nodes_off?: number[];
+  on?: Record<string, Record<string, unknown>>;
+  off?: Record<string, Record<string, unknown>>;
+}
+
+/**
+ * Each AusBoss Workflow Switches panel, as a node Latent keeps for the form.
+ *
+ * What a switch names — node ids, and widgets by name — is resolved here into
+ * the converted graph: a subgraph node's widget becomes the inputs inside it
+ * that the widget feeds, and a subgraph node switched on or off is everything
+ * inside it. Its state is read off the graph as saved: a switch with nodes of
+ * its own is on when they are, one without is on when what it writes is what
+ * is there, and a choice is the first option that fits.
+ */
+function switchPanels(scope: Scope, api: ApiWorkflow, insides: Map<string, Scope>): void {
+  for (const panel of scope.nodes.values()) {
+    if (panel.type !== SWITCH_PANEL || panel.mode === 2) continue;
+    const config = panel.properties?.ausboss_workflow_switches as
+      { exclusive?: boolean; switches?: AusBossSwitch[] } | undefined;
+    const switches = Array.isArray(config?.switches) ? config.switches : [];
+    if (switches.length === 0) continue;
+
+    const nodesOf = (local: number): string[] => {
+      const id = `${scope.prefix}${local}`;
+      if (api[id]) return [id];
+      return Object.keys(api).filter((candidate) => candidate.startsWith(`${id}:`));
+    };
+    const effectsOf = (table: AusBossSwitch['on']): SwitchEffect[] => {
+      const effects: SwitchEffect[] = [];
+      for (const [local, widgets] of Object.entries(table ?? {})) {
+        for (const [name, value] of Object.entries(widgets ?? {})) {
+          if (!isWidgetValue(value)) continue;
+          for (const target of widgetTargets(scope, Number(local), name, api, insides)) {
+            effects.push({ ...target, value });
+          }
+        }
+      }
+      return effects;
+    };
+
+    const seen = new Set<string>();
+    const items: SwitchItem[] = switches.map((entry, index) => {
+      // Titles name the fields, so two alike would be one field.
+      let title = String(entry.title ?? '').trim() || `Switch ${index + 1}`;
+      while (seen.has(title)) title = `${title} (${index + 1})`;
+      seen.add(title);
+      return {
+        title,
+        nodes: (entry.nodes ?? []).flatMap(nodesOf),
+        nodesOff: (entry.nodes_off ?? []).flatMap(nodesOf),
+        on: effectsOf(entry.on),
+        off: effectsOf(entry.off),
+      };
+    });
+
+    const isOn = (ids: string[]) =>
+      ids.length > 0 && ids.every((id) => api[id] && api[id]!._meta?.bypassed !== true);
+    const written = (effects: SwitchEffect[]) =>
+      effects.length > 0 &&
+      effects.every((effect) => sameValue(api[effect.node]?.inputs?.[effect.input], effect.value));
+    const savedOn = (item: SwitchItem) =>
+      item.nodes.length > 0 ? isOn(item.nodes) : written(item.on);
+
+    const exclusive = config?.exclusive === true;
+    const inputs: Record<string, WidgetValue> = {};
+    if (exclusive) {
+      const chosen =
+        items.find((item) => written(item.on) && (item.nodes.length === 0 || isOn(item.nodes))) ??
+        items.find((item) => item.nodes.length > 0 && isOn(item.nodes)) ??
+        items[0]!;
+      inputs[CHOICE_INPUT] = chosen.title;
+    } else {
+      for (const item of items) inputs[item.title] = savedOn(item);
+    }
+
+    const switchesPanel: SwitchPanel = {
+      title: panel.title ?? 'Workflow Switches',
+      exclusive,
+      items,
+    };
+    api[`switches-${scope.prefix.replace(/:/g, '-')}${panel.id}`] = {
+      class_type: SWITCHES_CLASS,
+      inputs,
+      _meta: {
+        title: switchesPanel.title,
+        switches: switchesPanel,
+      } as ApiWorkflow[string]['_meta'],
+    };
+  }
+}
+
+/**
+ * Where a widget a switch names actually is in the converted graph.
+ *
+ * On an ordinary node, that widget. On a subgraph node, the inputs inside that
+ * its widget of that name feeds — through any subgraphs inside that one too.
+ */
+function widgetTargets(
+  scope: Scope,
+  local: number,
+  name: string,
+  api: ApiWorkflow,
+  insides: Map<string, Scope>,
+  depth = 0,
+): { node: string; input: string }[] {
+  const id = `${scope.prefix}${local}`;
+  const inside = insides.get(id);
+  if (!inside) return api[id] ? [{ node: id, input: name }] : [];
+  if (depth > MAX_NESTING) return [];
+
+  const slot = (inside.parent?.definition.inputs ?? []).findIndex((input) => input.name === name);
+  if (slot < 0) return [];
+  const targets: { node: string; input: string }[] = [];
+  for (const link of inside.links.values()) {
+    if (link.origin !== SUBGRAPH_IN || link.slot !== slot) continue;
+    const input = inside.nodes.get(link.target)?.inputs?.[link.targetSlot]?.name;
+    if (!input) continue;
+    targets.push(...widgetTargets(inside, link.target, input, api, insides, depth + 1));
+  }
+  return targets;
+}
+
+function sameValue(current: unknown, wanted: WidgetValue): boolean {
+  if (typeof current === 'number' && typeof wanted === 'number') {
+    return Math.abs(current - wanted) < 1e-9;
+  }
+  return current === wanted;
 }
 
 /**
@@ -474,6 +622,13 @@ function assignWidgets(
   if (values && !Array.isArray(values) && typeof values === 'object') {
     for (const [name, value] of Object.entries(values as Record<string, unknown>)) {
       if (!connected.has(name) && isWidgetValue(value)) inputs[name] = value;
+    }
+    // A required widget the node did not save — one added in a later version
+    // of it — takes its declared default, or ComfyUI refuses the prompt.
+    for (const [name, spec] of widgetSpecs({ required: definition.input?.required })) {
+      if (name in inputs || connected.has(name)) continue;
+      const fallback = declaredDefault(spec);
+      if (fallback !== undefined) inputs[name] = fallback;
     }
     return;
   }

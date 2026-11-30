@@ -35,6 +35,12 @@ export interface ApiWorkflowNode {
      * `bypassedNodes`.
      */
     followsBypass?: string[];
+    /**
+     * On a node inside a subgraph: its inputs that the subgraph node's own
+     * widgets set — what the subgraph's author put out front. The rest of a
+     * subgraph's insides is behind the scenes, and goes to Advanced.
+     */
+    promoted?: string[];
   };
 }
 

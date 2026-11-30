@@ -12,6 +12,13 @@ import { hasLoraTags } from './loraTags.js';
 import { bypassableNodes, bypassField, isBypassField } from './bypass.js';
 import { imageOffField, isImageOffField, switchableImageNodes } from './imageOff.js';
 import { producesAudio, producesVideo } from './media.js';
+import {
+  applySwitchValues,
+  CHOICE_INPUT,
+  isSwitchNode,
+  panelLabel,
+  switchPanelOf,
+} from './workflowSwitches.js';
 import type {
   ControlKind,
   FieldOverrides,
@@ -750,6 +757,50 @@ const SLOT_NAMES = {
   audio: 'Audio',
 } as const;
 
+/** A switch panel's controls, ahead of everything else on the main form. */
+function switchFields(
+  nodeId: string,
+  node: ApiWorkflowNode,
+  panel: NonNullable<ReturnType<typeof switchPanelOf>>,
+  before: number,
+): ParamField[] {
+  const base = {
+    nodeId,
+    classType: node.class_type,
+    nodeTitle: panelLabel(panel),
+    role: 'other' as ParamRole,
+    group: 'main' as ParamGroup,
+    hidden: false,
+    unknownNodeType: false,
+  };
+  // Below every role's place, so the panel leads the form, in workflow order.
+  const order = (index: number) => -1000 + before + index;
+  if (panel.exclusive) {
+    const value = node.inputs?.[CHOICE_INPUT];
+    return [
+      {
+        ...base,
+        id: `${nodeId}.${CHOICE_INPUT}`,
+        inputName: CHOICE_INPUT,
+        label: panelLabel(panel),
+        control: 'combo',
+        options: panel.items.map((item) => item.title),
+        defaultValue: typeof value === 'string' ? value : (panel.items[0]?.title ?? ''),
+        order: order(0),
+      },
+    ];
+  }
+  return panel.items.map((item, index) => ({
+    ...base,
+    id: `${nodeId}.${item.title}`,
+    inputName: item.title,
+    label: item.title,
+    control: 'boolean' as const,
+    defaultValue: node.inputs?.[item.title] === true,
+    order: order(index),
+  }));
+}
+
 /**
  * The constant nodes a workflow uses as its control panel.
  *
@@ -762,7 +813,7 @@ const SLOT_NAMES = {
  * Advanced. Untitled, a constant says nothing about itself and stays there.
  */
 const CONSTANT_NODES =
-  /^(Primitive(Boolean|Float|Int|String|StringMultiline)|INTConstant|FloatConstant|StringConstant(Multiline)?)$/;
+  /^(Primitive(Boolean|Float|Int|String|StringMultiline)|INTConstant|FloatConstant|StringConstant(Multiline)?|AUSBOSS_NODES_(Integer|Float))$/;
 
 function isTitledConstant(
   node: ApiWorkflowNode,
@@ -841,6 +892,17 @@ export function buildParamSchema(workflow: ApiWorkflow, objectInfo: ObjectInfo =
     const node = workflow[nodeId];
     if (!node) continue;
 
+    /*
+     * A workflow's own switch panel, as its author built it: the first thing
+     * on the form, a switch per toggle and a choice for a pick-one panel. See
+     * `workflowSwitches`.
+     */
+    const panel = switchPanelOf(node);
+    if (panel) {
+      fields.push(...switchFields(nodeId, node, panel, fields.length));
+      continue;
+    }
+
     const def = objectInfo[node.class_type];
     const unknownNodeType = def === undefined;
     if (unknownNodeType) missingNodeTypes.add(node.class_type);
@@ -875,8 +937,20 @@ export function buildParamSchema(workflow: ApiWorkflow, objectInfo: ObjectInfo =
       const soft = deriveSoftRange(role, inputName, typed.control, typed.min, typed.max, value);
 
       const mainIndex = MAIN_ROLE_ORDER.indexOf(role);
-      const panel = role === 'other' && isTitledConstant(node, def, inputName);
-      const group: ParamGroup = mainIndex >= 0 || panel ? 'main' : 'advanced';
+      /*
+       * Inside a subgraph, only what its node puts out front. The author hid
+       * the rest in there on purpose — the template a prompt writer fills, the
+       * steps of a cleanup pass — and on the main form it read as a second
+       * prompt and a third sampler. A picture is still a picture wherever it
+       * is loaded.
+       */
+      const behind =
+        nodeId.includes(':') &&
+        !(node._meta?.promoted ?? []).includes(inputName) &&
+        role !== 'image_input' &&
+        role !== 'folder_image';
+      const panel = !behind && role === 'other' && isTitledConstant(node, def, inputName);
+      const group: ParamGroup = !behind && (mainIndex >= 0 || panel) ? 'main' : 'advanced';
 
       fields.push({
         id: `${nodeId}.${inputName}`,
@@ -942,6 +1016,20 @@ export function buildParamSchema(workflow: ApiWorkflow, objectInfo: ObjectInfo =
    * the picture it governs — half an order step is enough, the renumbering
    * below turns it back into an integer.
    */
+  /*
+   * A prompt is never behind the scenes. A workflow whose only prompt box is
+   * inside a subgraph its author did not put out front still needs one on the
+   * form — so with no prompt left there, the ones inside come back.
+   */
+  if (!fields.some((field) => field.role === 'prompt' && field.group === 'main')) {
+    for (const field of fields) {
+      if (field.role === 'prompt' || field.role === 'negative_prompt') {
+        field.group = 'main';
+        field.order = MAIN_ROLE_ORDER.indexOf(field.role);
+      }
+    }
+  }
+
   for (const nodeId of switchableImageNodes({ version: 1, fields } as ParamSchema, workflow)) {
     const picture = fields.find(
       (field) => field.nodeId === nodeId && !isImageOffField(field) && !field.hidden,
@@ -1144,6 +1232,8 @@ export function applyParams(
   const seeds: Record<string, number> = {};
 
   for (const field of schema.fields) {
+    // A switch panel's state is read by `applySwitchValues`, below.
+    if (isSwitchNode(next[field.nodeId])) continue;
     // Latent's own switch, not one of the node's inputs — writing it would put
     // a `__image` key into the prompt that ComfyUI would rightly reject.
     if (isImageOffField(field) || isBypassField(field)) continue;
@@ -1167,6 +1257,8 @@ export function applyParams(
     node.inputs[field.inputName] = coerce(field, values[field.id] ?? field.defaultValue);
   }
 
+  // The workflow's own switches last: what one does wins over a field it sets.
+  applySwitchValues(next, values, workflow);
   return { workflow: next, seeds };
 }
 

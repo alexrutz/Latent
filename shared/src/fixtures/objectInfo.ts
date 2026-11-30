@@ -720,6 +720,21 @@ export const objectInfoFixture: ObjectInfo = {
       optional: { vae: ['VAE'], tiny_vae: [['none', 'taeh3_2d_kijai.safetensors']] },
     },
   },
+  /**
+   * AusBoss's editor furniture: registered so the editor can draw them, with
+   * no outputs and never run. The switch panel is read for what it does (see
+   * `workflowSwitches`); the callout is only words.
+   */
+  AUSBOSS_NODES_WorkflowSwitches: {
+    display_name: 'Workflow Switches',
+    output: [],
+    input: { required: {} },
+  },
+  AUSBOSS_NODES_Callout: {
+    display_name: 'Callout',
+    output: [],
+    input: { required: { text: ['STRING', { multiline: true, default: '' }] } },
+  },
   LoadImageFromFolder: {
     display_name: 'Load Image (Folder Browser)',
     output: ['IMAGE', 'MASK', 'STRING'],

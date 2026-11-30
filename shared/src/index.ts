@@ -30,3 +30,4 @@ export * from './systemPrompts.js';
 export * from './apiTypes.js';
 export * from './markdown.js';
 export * from './promptDiff.js';
+export * from './workflowSwitches.js';

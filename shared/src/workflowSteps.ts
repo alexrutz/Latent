@@ -1,4 +1,5 @@
 import { inputSlots } from './bypass.js';
+import { isSwitchNode } from './workflowSwitches.js';
 import type { ApiWorkflow, NodeDef, ObjectInfo } from './comfyTypes.js';
 import { isNodeLink } from './paramSchema.js';
 
@@ -74,8 +75,9 @@ function outputName(def: NodeDef | undefined, slot: number): string {
 }
 
 export function workflowSteps(workflow: ApiWorkflow, defs: ObjectInfo = {}): WorkflowSteps {
+  // A switch panel is the form's, not a step: it never runs.
   const ids = Object.keys(workflow)
-    .filter((id) => workflow[id]?.class_type)
+    .filter((id) => workflow[id]?.class_type && !isSwitchNode(workflow[id]))
     .sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
   const present = new Set(ids);
 

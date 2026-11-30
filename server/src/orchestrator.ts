@@ -100,6 +100,13 @@ function emptyStats(): JobStats {
 const BINARY_OUTPUT_KEYS = new Set(['images', 'gifs', 'audio', 'video', 'latents', 'masks']);
 
 /**
+ * Strings some nodes report for their own panel in the editor: AusBoss's
+ * Compare sends a token for its Erase button and the name it would save as.
+ * Shown under a result, they were noise beside the text a node meant to show.
+ */
+const QUIET_OUTPUT_KEYS = new Set(['pair', 'save_name']);
+
+/**
  * Output keys that carry a *file we can show*.
  *
  * There is no convention here either. Core ComfyUI files a rendered video under
@@ -176,6 +183,8 @@ function collectTexts(output: Record<string, unknown> | undefined): string[] {
 
   for (const [key, value] of Object.entries(output)) {
     if (BINARY_OUTPUT_KEYS.has(key) || !Array.isArray(value)) continue;
+    // A node's own bookkeeping for its panel in the editor, not something it said.
+    if (QUIET_OUTPUT_KEYS.has(key) || key.startsWith('ausboss_')) continue;
     for (const entry of value) {
       if (typeof entry === 'string' && entry.trim() !== '') found.push(entry);
       else if (typeof entry === 'number' || typeof entry === 'boolean') found.push(String(entry));

@@ -1,6 +1,7 @@
 import type { ApiWorkflow, InputSpec, NodeDef, ObjectInfo } from './comfyTypes.js';
 import { isNodeLink } from './paramSchema.js';
 import type { ParamField, ParamSchema, ParamValues } from './paramTypes.js';
+import { isSwitchNode, switchBypass } from './workflowSwitches.js';
 
 /**
  * Running a workflow with some of its nodes bypassed.
@@ -116,7 +117,7 @@ export function bypassSlotIndex(
  */
 export function bypassableNodes(workflow: ApiWorkflow, _objectInfo: ObjectInfo = {}): string[] {
   return Object.keys(workflow)
-    .filter((nodeId) => workflow[nodeId]?.class_type)
+    .filter((nodeId) => workflow[nodeId]?.class_type && !isSwitchNode(workflow[nodeId]))
     .sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
 }
 
@@ -251,6 +252,11 @@ export function bypassedNodes(
       .map((field) => field.nodeId),
   );
   if (workflow) {
+    // What a moved switch on the workflow's own panel left out or brought back.
+    for (const [nodeId, off] of switchBypass(workflow, values)) {
+      if (off) bypassed.add(nodeId);
+      else bypassed.delete(nodeId);
+    }
     for (const [nodeId, node] of Object.entries(workflow)) {
       const watched = (node?._meta?.followsBypass ?? []).filter((id) => id in workflow);
       if (watched.length === 0) continue;

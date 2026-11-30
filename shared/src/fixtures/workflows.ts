@@ -1088,3 +1088,58 @@ export const subgraphVideoUi = {
     ],
   },
 } as const;
+
+/**
+ * The subgraph workflow with AusBoss's Workflow Switches on it: a panel of
+ * toggles and a choice, the way the MiniMax H3 Image workflow builds its
+ * "What to run" and "Size", and a callout that is only words. A toggle brings
+ * the starting picture back and writes the subgraph node's prompt; the choice
+ * writes the denoise constant.
+ */
+export const subgraphSwitchesUi = {
+  ...subgraphVideoUi,
+  nodes: [
+    ...subgraphVideoUi.nodes,
+    {
+      id: 30,
+      type: 'AUSBOSS_NODES_WorkflowSwitches',
+      title: 'Workflow Switches - What to run',
+      properties: {
+        ausboss_workflow_switches: {
+          exclusive: false,
+          switches: [
+            {
+              id: 1,
+              title: 'Edit a picture',
+              nodes: [3],
+              on: { 10: { positive_text: 'make it snow' } },
+              off: { 10: { positive_text: 'a lighthouse at dusk' } },
+            },
+            {
+              id: 2,
+              title: 'Fast',
+              nodes: [],
+              on: { 21: { adaln_port: 'strip' } },
+              off: { 21: { adaln_port: 'merge' } },
+            },
+          ],
+        },
+      },
+    },
+    {
+      id: 31,
+      type: 'AUSBOSS_NODES_WorkflowSwitches',
+      title: 'Workflow Switches - Strength',
+      properties: {
+        ausboss_workflow_switches: {
+          exclusive: true,
+          switches: [
+            { id: 1, title: 'Light', nodes: [], on: { 2: { value: 0.3 } } },
+            { id: 2, title: 'Strong', nodes: [], on: { 2: { value: 0.6 } } },
+          ],
+        },
+      },
+    },
+    { id: 32, type: 'AUSBOSS_NODES_Callout', widgets_values: ['Write your prompt above.'] },
+  ],
+};
