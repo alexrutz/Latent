@@ -1987,6 +1987,38 @@ export class Store {
       .run().changes;
   }
 
+  /**
+   * Every run a full wipe takes: what this app generated, studies included,
+   * that is no longer queued or rendering. An imported folder is somebody's
+   * library rather than something made here, and a run in flight is left to
+   * finish rather than pulled out from under ComfyUI.
+   */
+  listWipeable(): GenerationRecord[] {
+    const rows = this.db
+      .prepare<[], GenerationRow>(
+        `SELECT * FROM generations
+          WHERE source <> 'import' AND status NOT IN ('queued', 'running')
+          ORDER BY created_at ASC`,
+      )
+      .all();
+    return rows.map((row) => this.hydrateGeneration(row));
+  }
+
+  /** The images a favourite stands on: a wipe that keeps favourites keeps these. */
+  favoriteImageIds(): Set<number> {
+    const rows = this.db
+      .prepare<[], { image_id: number }>(
+        'SELECT image_id FROM favorites WHERE image_id IS NOT NULL',
+      )
+      .all();
+    return new Set(rows.map((row) => row.image_id));
+  }
+
+  /** Forget every favourite. How many went. */
+  deleteAllFavorites(): number {
+    return this.db.prepare('DELETE FROM favorites').run().changes;
+  }
+
   deleteImage(imageId: number): void {
     this.db.prepare('DELETE FROM images WHERE id = ?').run(imageId);
   }

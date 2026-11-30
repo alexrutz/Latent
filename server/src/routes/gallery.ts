@@ -1,9 +1,12 @@
+import { resolve } from 'node:path';
+
 import type { FastifyInstance } from 'fastify';
 
 import type { ComfyImageRef, GalleryPage, GallerySort } from '@latent/shared';
 
 import { readImageSize } from '../images/png.js';
 import { VaultLockedError } from '../vault.js';
+import { isThisMachine, wipeMedia, wipeSummary } from '../wipe.js';
 
 import type { AppContext } from './context.js';
 
@@ -263,6 +266,34 @@ export function registerGalleryRoutes(app: FastifyInstance, ctx: AppContext): vo
   app.delete('/api/generations/failed', async () => ({
     cleared: ctx.store.clearFailedGenerations(),
   }));
+
+  /*
+   * Everything generated, in one go — see `wipe.ts`. Asked first (what it
+   * would take, and whether ComfyUI's own files are within reach), then done
+   * only with the password, like installing an update: it cannot be undone.
+   */
+  const comfyOutput = () => {
+    const root = ctx.store.getSettings().comfyRoot?.trim();
+    if (!root || !isThisMachine(ctx.orchestrator.activeConnection.url)) return null;
+    return resolve(root, 'output');
+  };
+
+  app.get('/api/media/wipe', async () => wipeSummary(ctx.store, comfyOutput()));
+
+  app.post<{ Body: { password?: string; keepFavorites?: boolean; comfyFiles?: boolean } }>(
+    '/api/media/wipe',
+    async (request, reply) => {
+      if (!ctx.auth.checkPassword(request.body?.password)) {
+        return reply.code(403).send({ error: 'That is not the password.' });
+      }
+      const result = await wipeMedia(ctx.store, ctx.archive, comfyOutput(), {
+        keepFavorites: request.body?.keepFavorites !== false,
+        comfyFiles: request.body?.comfyFiles === true,
+      });
+      request.log.info(result, 'Wiped generated media');
+      return result;
+    },
+  );
 
   app.delete<{ Params: { id: string } }>('/api/gallery/:id', async (request, reply) => {
     const record = ctx.store.getGeneration(request.params.id);

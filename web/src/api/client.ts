@@ -58,6 +58,9 @@ import type {
   GenerateRequest,
   GenerateResponse,
   GenerationRecord,
+  WipeRequest,
+  WipeResult,
+  WipeSummary,
   ParamValues,
   QueueState,
   RegionFraction,
@@ -372,6 +375,10 @@ export const api = {
   archiveStats: () => request<ArchiveStats>('/api/archive/stats'),
 
   pruneArchive: () => request<{ removed: number }>('/api/archive/prune', { method: 'POST' }),
+  /** What deleting all generated media would take. */
+  wipeSummary: () => request<WipeSummary>('/api/media/wipe'),
+  wipeMedia: (body: WipeRequest) =>
+    request<WipeResult>('/api/media/wipe', { method: 'POST', body: JSON.stringify(body) }),
 
   loras: () => request<string[]>('/api/models/loras'),
 

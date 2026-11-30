@@ -2637,3 +2637,33 @@ export interface StudyPreview {
   /** The first few shots, so a plan can be eyeballed rather than trusted. */
   sample: ParamValues[];
 }
+
+/** What deleting all generated media would take. See the server's `wipe.ts`. */
+export interface WipeSummary {
+  /** Runs with something in them. */
+  runs: number;
+  pictures: number;
+  /** Failed and stopped runs that produced nothing, which go too. */
+  empty: number;
+  favorites: number;
+  /** Where ComfyUI's own files would be deleted from, or null where they cannot be. */
+  comfyOutput: string | null;
+}
+
+export interface WipeRequest {
+  password: string;
+  keepFavorites: boolean;
+  /** Also delete the files in ComfyUI's output folder. */
+  comfyFiles: boolean;
+}
+
+export interface WipeResult {
+  /** Runs with something in them, now gone. */
+  runs: number;
+  pictures: number;
+  /** Failed and stopped runs that had produced nothing. */
+  empty: number;
+  /** Files removed from ComfyUI's output folder. */
+  comfyFiles: number;
+  favorites: number;
+}

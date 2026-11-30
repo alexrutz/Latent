@@ -583,6 +583,52 @@ test.describe('Latent on a phone', () => {
     );
   });
 
+  /*
+   * Everything generated, gone in one go — behind the password, saying what it
+   * is about to take, and leaving the favourites unless told otherwise.
+   */
+  test('deletes all generated media from Settings, with the password', async ({ page }) => {
+    await resetState();
+    await seedWorkflow();
+    await open(page, '/');
+    await page.getByPlaceholder('Describe the image…').fill('a run to wipe');
+    await page.getByRole('button', { name: /^Generate/ }).click();
+    await expect
+      .poll(
+        async () =>
+          withApi(
+            async (ctx) =>
+              ((await (await ctx.get('/api/gallery')).json()) as { items: unknown[] }).items.length,
+          ),
+        { timeout: 40_000 },
+      )
+      .toBeGreaterThan(0);
+
+    await open(page, '/settings?in=pictures');
+    await page.getByRole('button', { name: 'Delete all generated media…' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Delete all generated media' });
+    await expect(sheet.getByText(/from 1 run\b/)).toBeVisible();
+    await expect(sheet.getByRole('switch', { name: 'Keep favourites' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await page.screenshot({ path: 'test-results/wipe-sheet.png' });
+
+    await sheet.getByLabel('Password').fill('not the password');
+    await sheet.getByRole('button', { name: 'Delete everything' }).click();
+    await expect(sheet.getByText('That is not the password.')).toBeVisible();
+
+    await sheet.getByLabel('Password').fill(PASSWORD);
+    await sheet.getByRole('button', { name: 'Delete everything' }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByText(/^Deleted \d+ pictures? from 1 run/)).toBeVisible();
+
+    const left = await withApi(
+      async (ctx) => ((await (await ctx.get('/api/gallery')).json()) as { items: unknown[] }).items,
+    );
+    expect(left).toHaveLength(0);
+  });
+
   test('queues a batch and can clear it', async ({ page }) => {
     await resetState();
     await seedWorkflow();

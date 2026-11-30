@@ -68,6 +68,7 @@ import { NumericInput } from '../components/NumericInput';
 import { SortableList, type DragHandleProps } from '../components/SortableList';
 import { FieldChip, Toggle, WorkflowScope } from '../components/ParamControl';
 import { UnlockArchiveDialog } from '../components/UnlockArchive';
+import { WipeMedia } from '../components/WipeMedia';
 import { FormPreview } from '../components/FormPreview';
 import { ArrangementButton } from '../components/FieldArrangement';
 import { UpdateSection } from '../components/UpdateSoftware';
@@ -1135,6 +1136,9 @@ export function SettingsScreen() {
                   </Button>
                 </div>
                 {pruneResult && <p className="text-xs text-muted">{pruneResult}</p>}
+                <div className="space-y-1 border-t border-line pt-3">
+                  <WipeMedia />
+                </div>
               </Card>
             </section>
 
