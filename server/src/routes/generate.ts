@@ -172,6 +172,8 @@ async function runBatch(
         authMode: active.authMode,
         username: active.username,
         secret: active.secret,
+        // The model chosen for the chat, for a router fronting several.
+        model: ctx.store.getSettings().chat.model,
       }
     : null;
 

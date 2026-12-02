@@ -39,7 +39,19 @@ export interface ModelServerTarget {
   username: string | null;
   /** Server-side only. Never sent to the browser, never stored in a graph. */
   secret: string | null;
+  /**
+   * The model to ask for, when the server fronts several.
+   *
+   * A llama-server in router mode — or llama-swap, or any proxy in front of
+   * several — picks the model by the `model` field of each request. The chat
+   * already sends the one chosen in Settings; a workflow's connect node left
+   * on `auto` would take whichever the router lists first. Empty sends nothing.
+   */
+  model?: string;
 }
+
+/** What a connect node's model widget says when nobody chose one. */
+const UNCHOSEN_MODEL = new Set(['', 'auto']);
 
 /** True when this field is one of those widgets on one of those nodes. */
 export function isLlamaServerField(field: ParamField): boolean {
@@ -97,6 +109,27 @@ export function applyModelServer(
 
   for (const [nodeId, node] of Object.entries(workflow)) {
     if (!LLAMA_SERVER_NODE_CLASSES.includes(node.class_type)) continue;
+
+    /*
+     * The model only where the node left the choice open.
+     *
+     * Unlike the address, a model named on the node is a decision about this
+     * workflow — a small model for rewriting prompts, a vision one for reading
+     * a picture — and the one Latent's chat happens to use is no reason to
+     * override it. `auto` and empty are the node saying "whatever there is",
+     * which on a router means the first in its list: the chosen one is better.
+     */
+    const model = target.model?.trim() ?? '';
+    const currentModel = node.inputs?.model;
+    if (
+      model &&
+      !isNodeLink(currentModel) &&
+      (currentModel === undefined ||
+        (typeof currentModel === 'string' && UNCHOSEN_MODEL.has(currentModel.trim().toLowerCase())))
+    ) {
+      next ??= structuredClone(workflow);
+      next[nodeId]!.inputs.model = model;
+    }
 
     for (const [input, value] of Object.entries(values)) {
       const current = node.inputs?.[input];

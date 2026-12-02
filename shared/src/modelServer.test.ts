@@ -99,6 +99,50 @@ describe('applyModelServer', () => {
   });
 });
 
+describe('the model, for a router', () => {
+  const graph = (model?: unknown): ApiWorkflow => ({
+    '1': {
+      class_type: 'LlamaServerConnect',
+      inputs: {
+        base_url: 'http://old:8080',
+        timeout: 300,
+        ...(model === undefined ? {} : { model }),
+      },
+    },
+  });
+  const target = {
+    url: 'http://new:8080',
+    authMode: 'none' as const,
+    username: null,
+    secret: null,
+  };
+
+  it('fills a node left on auto, or with no model at all', () => {
+    expect(
+      applyModelServer(graph('auto'), { ...target, model: 'qwen3-8b' })['1']!.inputs.model,
+    ).toBe('qwen3-8b');
+    expect(applyModelServer(graph(), { ...target, model: 'qwen3-8b' })['1']!.inputs.model).toBe(
+      'qwen3-8b',
+    );
+  });
+
+  it('leaves a model the workflow chose itself', () => {
+    expect(
+      applyModelServer(graph('gemma-vision'), { ...target, model: 'qwen3-8b' })['1']!.inputs.model,
+    ).toBe('gemma-vision');
+  });
+
+  it('sends nothing when no model was chosen', () => {
+    expect(applyModelServer(graph('auto'), target)['1']!.inputs.model).toBe('auto');
+  });
+
+  it('leaves a model wired from another node', () => {
+    expect(
+      applyModelServer(graph(['5', 0]), { ...target, model: 'qwen3-8b' })['1']!.inputs.model,
+    ).toEqual(['5', 0]);
+  });
+});
+
 describe('isLlamaServerField', () => {
   const field = (over: Partial<ParamField>): ParamField => ({
     id: '1.base_url',

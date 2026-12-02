@@ -9533,3 +9533,49 @@ test.describe('the script writer', () => {
     ]);
   });
 });
+
+/**
+ * A model server that fronts several models — llama-server in router mode,
+ * llama-swap — picks one by the `model` of each request. The name can be
+ * typed, not only picked from what the server lists, and it goes out with the
+ * chat's requests and into a workflow's llama-server node left on "auto".
+ */
+test.describe('a model server in router mode', () => {
+  test.beforeEach(async () => {
+    await resetState();
+    await resetLlama();
+    await useLlama();
+  });
+
+  test.afterEach(async () => {
+    await withApi((ctx) => ctx.patch('/api/settings', { data: { chat: { model: '' } } }));
+  });
+
+  test('sends a typed model name with every chat request', async ({ page }) => {
+    await open(page, '/settings?in=chat');
+    const field = page.getByLabel('Model name');
+    await field.fill('qwen3-30b-a3b');
+    await field.press('Enter');
+    await expect
+      .poll(async () =>
+        withApi(async (ctx) => {
+          const settings = (await (await ctx.get('/api/settings')).json()) as {
+            chat: { model: string };
+          };
+          return settings.chat.model;
+        }),
+      )
+      .toBe('qwen3-30b-a3b');
+
+    await script({ content: 'Routed.' });
+    await open(page, '/chat');
+    await page.getByPlaceholder('Say something…').fill('hello');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(page.getByText('Routed.')).toBeVisible({ timeout: 30_000 });
+
+    const llama = await apiRequest.newContext({ baseURL: LLAMA });
+    const sent = (await (await llama.get('/__requests')).json()) as { model?: string }[];
+    await llama.dispose();
+    expect(sent.at(-1)?.model).toBe('qwen3-30b-a3b');
+  });
+});

@@ -2148,10 +2148,19 @@ function ChatSection() {
           </div>
         )}
 
-        {chat.model !== '' && !models.includes(chat.model) && (
+        {/*
+          Or typed. A router does not always list what it can load — llama-swap
+          and a router started with a models directory both serve names they
+          only load on demand — and a server that is asleep lists nothing. The
+          name is sent as the `model` of every request: the chat's, the script
+          writer's, and a workflow's llama-server node left on "auto".
+        */}
+        <ModelNameInput value={chat.model} onCommit={(model) => patch({ model })} />
+
+        {chat.model !== '' && models.length > 0 && !models.includes(chat.model) && (
           <p className="text-xs text-warn">
-            {chat.model} is not in the list the server just gave. Check the address, or pick
-            another.
+            {chat.model} is not in the list the server just gave. A router that loads models on
+            demand may still know it; otherwise check the name.
           </p>
         )}
 
@@ -3549,5 +3558,42 @@ function DesignPicker() {
         })}
       </div>
     </div>
+  );
+}
+
+/**
+ * The model to ask for, by name.
+ *
+ * Saved when the field is left or Enter is pressed rather than per keystroke:
+ * every save reconfigures the chat, and "qwen3-8" on the way to "qwen3-8b" is
+ * a model that does not exist.
+ */
+function ModelNameInput({ value, onCommit }: { value: string; onCommit: (model: string) => void }) {
+  const [typed, setTyped] = useState(value);
+  useEffect(() => setTyped(value), [value]);
+  const commit = () => {
+    const next = typed.trim();
+    if (next !== value) onCommit(next);
+  };
+  return (
+    <label className="block space-y-1">
+      <span className="text-[11px] text-muted">
+        Model name, sent with every request — for llama-server’s router mode or llama-swap
+      </span>
+      <input
+        value={typed}
+        onChange={(event) => setTyped(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+        }}
+        placeholder="Empty: whatever is loaded"
+        aria-label="Model name"
+        autoCapitalize="off"
+        autoCorrect="off"
+        spellCheck={false}
+        className="w-full rounded-lg border border-line bg-surface px-3 py-2 font-mono text-sm focus:border-accent focus:outline-none"
+      />
+    </label>
   );
 }
