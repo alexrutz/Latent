@@ -307,6 +307,19 @@ export function ImageViewer({
   const [controlsVisible, setControlsVisible] = useState(true);
 
   /*
+   * How much of the screen the floating controls take, top and bottom.
+   *
+   * A picture can sit under them — hiding them is the answer to that. A clip
+   * cannot: its own play button and scrubber are along its bottom edge, which
+   * is exactly where the action row floats, so Favourite and Reseed were
+   * drawn over Play. A clip is fitted between the two instead.
+   */
+  const [topBar, setTopBar] = useState<HTMLElement | null>(null);
+  const [bottomBar, setBottomBar] = useState<HTMLElement | null>(null);
+  const topHeight = useHeight(topBar);
+  const bottomHeight = useHeight(bottomBar);
+
+  /*
    * A handle on the element playing the clip.
    *
    * `playbackRate` is a property of the element, not an attribute, so React
@@ -615,7 +628,10 @@ export function ImageViewer({
             gestures still have work to do here, since a swipe is the next
             output and a tap closes the viewer.
           */
-            <div className="flex size-full items-center justify-center p-6">
+            <div
+              className="flex size-full items-center justify-center p-6"
+              style={{ paddingTop: topHeight + 24, paddingBottom: bottomHeight + 24 }}
+            >
               <div
                 data-testid="viewer-audio"
                 className="w-full max-w-sm space-y-3 rounded-2xl border border-line bg-surface-2 p-4 text-center"
@@ -655,7 +671,10 @@ export function ImageViewer({
             keeps a swipe moving to the next output and a tap closing the
             viewer.
           */
-            <div className="relative flex size-full items-center justify-center">
+            <div
+              className="relative flex size-full items-center justify-center"
+              style={{ paddingTop: topHeight, paddingBottom: bottomHeight }}
+            >
               <video
                 ref={videoRef}
                 data-testid="viewer-video"
@@ -748,8 +767,31 @@ export function ImageViewer({
         the picture underneath still takes a tap to close, everywhere the close
         button is not.
       */}
+        {/*
+          The way back, for a clip.
+
+          On a picture a tap anywhere brings the controls back. A clip takes
+          its own taps — they play and pause it, and drive its scrubber — so
+          with everything hidden there was no tap left that meant "show them",
+          and the only way out of the viewer was reloading the page. A small,
+          faint button where the hide button was.
+        */}
+        {!controlsVisible && (plays || sounds) && (
+          <button
+            type="button"
+            onClick={() => setControlsVisible(true)}
+            aria-label="Show the controls"
+            className="absolute top-[calc(env(safe-area-inset-top,0px)+0.5rem)] right-2 z-10 grid size-11 place-items-center rounded-full bg-black/40 text-xl text-white/70 active:bg-white/10"
+          >
+            ⛶
+          </button>
+        )}
+
         {controlsVisible && (
-          <div className="safe-t pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center gap-1 bg-gradient-to-b from-black/60 to-transparent px-2 py-2">
+          <div
+            ref={setTopBar}
+            className="safe-t pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center gap-1 bg-gradient-to-b from-black/60 to-transparent px-2 py-2"
+          >
             <button
               type="button"
               onClick={onClose}
@@ -804,7 +846,10 @@ export function ImageViewer({
           </div>
         )}
 
-        <div className={cn('absolute inset-x-0 bottom-0 z-10', !controlsVisible && 'hidden')}>
+        <div
+          ref={setBottomBar}
+          className={cn('absolute inset-x-0 bottom-0 z-10', !controlsVisible && 'hidden')}
+        >
           {/*
           Over the picture, not below it: this is a glance, and the footer is
           already carrying the actions. Hidden while zoomed, where it would just
@@ -1167,4 +1212,25 @@ function useLongPress(onLongPress?: () => void) {
     onPointerCancel: cancel,
     onContextMenu: (event: React.MouseEvent) => event.preventDefault(),
   };
+}
+
+/**
+ * An element's height as laid out, following it as it changes — the action
+ * row grows a line when a label wraps, the overlay comes and goes. Zero for no
+ * element, or one that is `display: none`.
+ */
+function useHeight(element: HTMLElement | null): number {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (!element) {
+      setHeight(0);
+      return;
+    }
+    const measure = () => setHeight(element.getBoundingClientRect().height);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return height;
 }

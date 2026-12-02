@@ -7950,6 +7950,32 @@ test.describe('generating video', () => {
     await expect(page.getByRole('button', { name: 'Play at 2×' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: '2×', exact: true })).toBeVisible();
     expect(await video.evaluate((element: HTMLVideoElement) => element.playbackRate)).toBe(2);
+
+    /*
+     * The clip sits between the controls, not under them: its own play button
+     * and scrubber are along its bottom edge, where the action row floats, so
+     * Favourite and Reseed were drawn over Play. Read in one frame.
+     */
+    const clear = await page.evaluate(() => {
+      const clip = document.querySelector('[data-testid="viewer-video"]')!.getBoundingClientRect();
+      const row = document
+        .querySelector('[aria-label="4 stars"]')!
+        .closest('.safe-b')!
+        .getBoundingClientRect();
+      const close = document.querySelector('[aria-label="Close"]')!.getBoundingClientRect();
+      return { bottom: clip.bottom <= row.top + 1, top: clip.top >= close.bottom - 1 };
+    });
+    expect(clear).toEqual({ bottom: true, top: true });
+
+    /*
+     * Hidden controls come back. A clip keeps its own taps for play and pause,
+     * so with everything hidden there was no way back but reloading the page.
+     */
+    await page.getByRole('button', { name: 'Hide the controls' }).click();
+    await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Show the controls' }).click();
+    await expect(page.getByRole('button', { name: 'Close' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Show the controls' })).toHaveCount(0);
   });
 
   /**
