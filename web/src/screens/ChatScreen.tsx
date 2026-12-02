@@ -12,6 +12,7 @@ import { Markdown } from '../components/Markdown';
 import { PromptDiff, promptChanged } from '../components/PromptDiff';
 import { BlurButton } from '../components/BlurButton';
 import { TasteSheet } from '../components/TasteSheet';
+import { ScriptWriter } from '../components/ScriptWriter';
 import { ToolDialog } from '../components/ToolDialog';
 import {
   Button,
@@ -192,6 +193,7 @@ export function ChatScreen() {
   } | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [showTaste, setShowTaste] = useState(false);
+  const [showScripts, setShowScripts] = useState(false);
   /** Whether the prompt button's two options are showing. */
   const [choosing, setChoosing] = useState(false);
   /** Set while the transcript is at the end, which is when it follows a reply. */
@@ -452,6 +454,19 @@ export function ChatScreen() {
             do not know what to type. A heart rather than a cog: it is not a
             setting, it is a description of you.
           */}
+            {/*
+            Writing a film rather than a picture: a script of scenes and shots,
+            each shot rendered as a clip and the clips joined. Up here with the
+            other modes because it is another way of using the same model.
+          */}
+            <button
+              type="button"
+              onClick={() => setShowScripts(true)}
+              aria-label="Script writer"
+              className={cn('grid size-9 place-items-center rounded-full text-base', CONTROL_FACE)}
+            >
+              🎬
+            </button>
             <button
               type="button"
               onClick={() => setShowTaste(true)}
@@ -922,6 +937,7 @@ export function ChatScreen() {
       )}
 
       <TasteSheet open={showTaste} onClose={() => setShowTaste(false)} />
+      <ScriptWriter open={showScripts} onClose={() => setShowScripts(false)} />
 
       <Sheet open={showHistory} onClose={() => setShowHistory(false)} title="Saved chats">
         <SavedChats

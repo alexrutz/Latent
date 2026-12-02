@@ -385,10 +385,7 @@ export function looksLikeAQuestionWithOptions(text: string): boolean {
    * count as an offer of two choices.
    */
   return lines.some(
-    (line) =>
-      line.endsWith('?') &&
-      line.length <= 120 &&
-      /\s(or|oder)\s/i.test(line),
+    (line) => line.endsWith('?') && line.length <= 120 && /\s(or|oder)\s/i.test(line),
   );
 }
 
@@ -1279,6 +1276,68 @@ export class LlamaClient {
     }
 
     yield* readStream(response.body, this.settings.thinking);
+  }
+
+  /**
+   * One answer, as text, with nothing of the chat around it.
+   *
+   * For the writing jobs that are not a conversation — the script writer asks
+   * for a whole film as JSON and has no use for the chat's instructions, its
+   * tools, the notes on taste or the block library, all of which would cost
+   * context and pull the answer towards a picture prompt. Streamed underneath
+   * like everything else, because a long answer over a plain request is a
+   * request a proxy times out, and gathered up here.
+   */
+  async complete(
+    system: string,
+    user: string,
+    options: { signal?: AbortSignal; maxTokens?: number } = {},
+  ): Promise<string> {
+    const body = {
+      ...(this.settings.model ? { model: this.settings.model } : {}),
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ],
+      ...samplingOverrides(this.settings.sampling),
+      ...(options.maxTokens ? { max_tokens: options.maxTokens } : {}),
+      stream: true,
+      // The reasoning, when there is any, is kept out of the answer.
+      ...(this.settings.thinking
+        ? { reasoning_format: 'none' }
+        : { reasoning_format: 'none', chat_template_kwargs: { enable_thinking: false } }),
+    };
+
+    let response: Response;
+    try {
+      response = await fetch(
+        this.url('v1/chat/completions'),
+        this.init({
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+          signal: options.signal ?? AbortSignal.timeout(TIMEOUT_MS),
+        }),
+      );
+    } catch (error) {
+      throw new LlamaError(
+        `No answer from the model server at ${this.connection.url}. ` +
+          (error instanceof Error ? error.message : ''),
+      );
+    }
+    if (!response.ok || !response.body) {
+      const detail = await response.text().catch(() => '');
+      throw new LlamaError(
+        `The model server answered ${response.status}. ${detail.slice(0, 400)}`.trim(),
+      );
+    }
+
+    let answer = '';
+    for await (const event of readStream(response.body, this.settings.thinking)) {
+      if (event.type === 'content') answer += event.text;
+      if (event.type === 'error') throw new LlamaError(event.message);
+    }
+    return answer;
   }
 }
 

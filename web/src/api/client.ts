@@ -61,6 +61,12 @@ import type {
   WipeRequest,
   WipeResult,
   WipeSummary,
+  AssembleScriptResult,
+  RenderScriptRequest,
+  RenderScriptResult,
+  Script,
+  ScriptSummary,
+  WriteScriptRequest,
   ParamValues,
   QueueState,
   RegionFraction,
@@ -376,6 +382,24 @@ export const api = {
 
   pruneArchive: () => request<{ removed: number }>('/api/archive/prune', { method: 'POST' }),
   /** What deleting all generated media would take. */
+  /* The script writer. */
+  scripts: () => request<ScriptSummary[]>('/api/scripts'),
+  script: (id: string) => request<Script>(`/api/scripts/${id}`),
+  createScript: (body: { title?: string; idea?: string }) =>
+    request<Script>('/api/scripts', { method: 'POST', body: JSON.stringify(body) }),
+  saveScript: (script: Script) =>
+    request<Script>(`/api/scripts/${script.id}`, { method: 'PUT', body: JSON.stringify(script) }),
+  deleteScript: (id: string) => request<void>(`/api/scripts/${id}`, { method: 'DELETE' }),
+  writeScript: (id: string, body: WriteScriptRequest) =>
+    request<Script>(`/api/scripts/${id}/write`, { method: 'POST', body: JSON.stringify(body) }),
+  renderScript: (id: string, body: RenderScriptRequest = {}) =>
+    request<RenderScriptResult>(`/api/scripts/${id}/render`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  assembleScript: (id: string) =>
+    request<AssembleScriptResult>(`/api/scripts/${id}/assemble`, { method: 'POST', body: '{}' }),
+
   wipeSummary: () => request<WipeSummary>('/api/media/wipe'),
   wipeMedia: (body: WipeRequest) =>
     request<WipeResult>('/api/media/wipe', { method: 'POST', body: JSON.stringify(body) }),

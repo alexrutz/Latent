@@ -50,7 +50,7 @@ import type {
   WorkflowPreset,
   WorkflowSummary,
 } from '@latent/shared';
-import type { ApiWorkflow, RandomPromptConfig } from '@latent/shared';
+import type { ApiWorkflow, RandomPromptConfig, Script, ScriptSummary } from '@latent/shared';
 import {
   DEFAULT_RANDOM_PROMPT_CONFIG,
   DEFAULT_WANDER_DRAW,
@@ -63,6 +63,7 @@ import {
   LIVE_PREVIEW_METHODS,
   mediaKindOf,
   normaliseRandomPromptConfig,
+  summarizeScript,
   withBypassSwitches,
 } from '@latent/shared';
 
@@ -1329,6 +1330,25 @@ CREATE TRIGGER images_best_rating_delete AFTER DELETE ON images BEGIN
        (SELECT MAX(rating) FROM images WHERE generation_id = OLD.generation_id), 0)
    WHERE id = OLD.generation_id;
 END;
+`);
+
+/*
+ * Scripts: films written out as scenes and shots.
+ *
+ * One document per script, stored whole. It is written by a model as one piece
+ * and revised as one piece, and a shot is never asked for outside its script —
+ * so tables for scenes and shots would be three writes and a join for every
+ * edit, in exchange for queries nothing makes.
+ */
+MIGRATIONS.push(`
+CREATE TABLE IF NOT EXISTS scripts (
+  id          TEXT PRIMARY KEY,
+  title       TEXT NOT NULL DEFAULT '',
+  doc_json    TEXT NOT NULL,
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_scripts_updated ON scripts (updated_at DESC);
 `);
 
 export class Store {
@@ -3384,6 +3404,43 @@ export class Store {
 
   deleteModelNote(folder: ModelFolder, name: string): void {
     this.db.prepare('DELETE FROM model_notes WHERE folder = ? AND name = ?').run(folder, name);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Scripts                                                           */
+  /* ---------------------------------------------------------------- */
+
+  listScripts(): ScriptSummary[] {
+    return this.db
+      .prepare<[], { doc_json: string }>('SELECT doc_json FROM scripts ORDER BY updated_at DESC')
+      .all()
+      .map((row) => summarizeScript(parseJson<Script>(row.doc_json, {} as Script)))
+      .filter((summary) => summary.id);
+  }
+
+  getScript(id: string): Script | null {
+    const row = this.db
+      .prepare<[string], { doc_json: string }>('SELECT doc_json FROM scripts WHERE id = ?')
+      .get(id);
+    return row ? parseJson<Script | null>(row.doc_json, null) : null;
+  }
+
+  /** Insert or replace, stamping the time. Returns what was stored. */
+  saveScript(script: Script): Script {
+    const stored = { ...script, updatedAt: Date.now() };
+    this.db
+      .prepare(
+        `INSERT INTO scripts (id, title, doc_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           title = excluded.title, doc_json = excluded.doc_json, updated_at = excluded.updated_at`,
+      )
+      .run(stored.id, stored.title, JSON.stringify(stored), stored.createdAt, stored.updatedAt);
+    return stored;
+  }
+
+  deleteScript(id: string): boolean {
+    return this.db.prepare('DELETE FROM scripts WHERE id = ?').run(id).changes > 0;
   }
 
   /* ---------------------------------------------------------------- */

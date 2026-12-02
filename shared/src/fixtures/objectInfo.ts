@@ -489,6 +489,50 @@ export const objectInfoFixture: ObjectInfo = {
       },
     },
   },
+  /*
+   * Core ComfyUI's video nodes, which the script writer joins shots with.
+   *
+   * `ConcatenateVideo` declares its clips as one growing input: `videos`, a
+   * template whose slots are named from a prefix and counted from zero.
+   */
+  LoadVideo: {
+    display_name: 'Load Video',
+    output: ['VIDEO'],
+    input: { required: { file: [['a-clip.webm'], { video_upload: true }] } },
+  },
+  ConcatenateVideo: {
+    display_name: 'Concatenate Video',
+    output: ['VIDEO'],
+    input: {
+      required: {
+        videos: [
+          'COMFY_AUTOGROW_V3',
+          {
+            template: {
+              input: { required: { video: ['VIDEO', {}] } },
+              prefix: 'video',
+              min: 1,
+              max: 100,
+            },
+          },
+        ],
+        codec: [['auto', 'h264'], { default: 'auto' }],
+      },
+      optional: { complete_audio: ['AUDIO'] },
+    },
+  },
+  SaveVideo: {
+    display_name: 'Save Video',
+    output: [],
+    output_node: true,
+    input: {
+      required: {
+        video: ['VIDEO'],
+        filename_prefix: ['STRING', { default: 'video/ComfyUI' }],
+        format: [['auto', 'mp4', 'mkv', 'webm', 'mov'], { default: 'auto' }],
+      },
+    },
+  },
   /** VideoHelperSuite's, which files its result under `gifs` whatever it made. */
   VHS_VideoCombine: {
     display_name: 'Video Combine 🎥🅥🅗🅢',
