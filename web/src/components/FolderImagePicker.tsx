@@ -114,22 +114,34 @@ export function FolderImagePicker({
    * empty dialog that would silently replace them.
    */
   const [checked, setChecked] = useState<string[]>(batch);
+  /*
+   * Selecting: once the first box is ticked, a tap anywhere on a picture ticks
+   * it too, rather than picking that one picture and throwing the ticked ones
+   * away. See the same rule in `InputImagePicker`.
+   */
+  const [selecting, setSelecting] = useState(batch.length > 0);
   useEffect(() => {
     // Only on the transition to open. `batch` is deliberately not a dependency:
     // it changes when the ticking is confirmed, and re-seeding on that would
     // have the sheet fighting the thing it was just told.
-    if (open) setChecked(batch);
+    if (open) {
+      setChecked(batch);
+      setSelecting(batch.length > 0);
+    }
   }, [open]);
 
   const multiple = Boolean(onBatch);
   const ticked = useMemo(() => new Set(checked), [checked]);
+  const ticking = multiple && selecting;
 
-  const tick = (reference: string) =>
+  const tick = (reference: string) => {
+    setSelecting(true);
     setChecked((current) =>
       current.includes(reference)
         ? current.filter((entry) => entry !== reference)
         : [...current, reference],
     );
+  };
 
   const roots = useQuery({ queryKey: ['browse-roots'], queryFn: api.browseRoots, enabled: open });
 
@@ -248,6 +260,7 @@ export function FolderImagePicker({
   const [resolvedFavorites, setResolvedFavorites] = useState<Record<string, string>>({});
 
   const tickFavorite = async (favorite: Favorite) => {
+    setSelecting(true);
     const known = resolvedFavorites[favorite.id];
     if (known) {
       setChecked((current) =>
@@ -261,9 +274,7 @@ export function FolderImagePicker({
     try {
       const { reference } = await api.favoriteReference(favorite.id);
       setResolvedFavorites((current) => ({ ...current, [favorite.id]: reference }));
-      setChecked((current) =>
-        current.includes(reference) ? current : [...current, reference],
-      );
+      setChecked((current) => (current.includes(reference) ? current : [...current, reference]));
     } catch (cause) {
       setFavoriteError(
         cause instanceof Error ? cause.message : 'Could not open that favourite here',
@@ -413,7 +424,9 @@ export function FolderImagePicker({
               resolving={resolving}
               ticked={multiple ? tickedFavorites : null}
               onTick={(favorite) => void tickFavorite(favorite)}
-              onPick={(favorite) => void pickFavorite(favorite)}
+              onPick={(favorite) =>
+                void (ticking ? tickFavorite(favorite) : pickFavorite(favorite))
+              }
             />
           </>
         )}
@@ -456,7 +469,7 @@ export function FolderImagePicker({
                     kind={kind}
                     ticked={multiple ? ticked.has(refOf(root, file)) : null}
                     onTick={() => tick(refOf(root, file))}
-                    onPick={() => pick(refOf(root, file))}
+                    onPick={() => (ticking ? tick(refOf(root, file)) : pick(refOf(root, file)))}
                   />
                 ))}
               </div>
@@ -479,8 +492,11 @@ export function FolderImagePicker({
           <BatchBar
             checked={checked}
             batch={batch}
+            selecting={selecting}
             onChange={(list) => {
               setChecked(list);
+              // Clearing the list is leaving the batch: a tap picks one again.
+              if (list.length === 0) setSelecting(false);
               onBatch?.(list);
             }}
             onClose={onClose}

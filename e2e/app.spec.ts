@@ -2147,6 +2147,48 @@ test.describe('picking inputs and straightening them', () => {
   });
 
   /*
+   * Ticking a dozen boxes and then landing a thumb in the middle of a picture
+   * used to pick that one picture and shut the sheet, throwing the list away.
+   * After the first tick, a tap anywhere on a picture ticks it.
+   */
+  test('ticks with a tap on the picture once the first box is ticked', async ({ page }) => {
+    const root = seedInputFolder();
+    writeFileSync(join(root, 'lighthouse.png'), renderPlaceholder(700, 700, 'lighthouse'));
+    await withApi(async (ctx) => {
+      await ctx.patch('/api/settings', { data: { inputRoot: root } });
+      await ctx.post('/api/workflows', { data: { name: 'img2img', graph: img2img } });
+    });
+    await open(page, '/');
+
+    const sheet = page.getByRole('dialog', { name: 'From the input folder' });
+    const box = (name: string) => sheet.getByRole('checkbox', { name: `Add ${name} to the batch` });
+    const picture = (name: string) => sheet.getByRole('img', { name, exact: true });
+    await page.getByRole('button', { name: 'From folder' }).click();
+    await expect(picture('harbour.png')).toBeVisible();
+
+    await box('harbour.png').click();
+    await expect(sheet.getByText(/Tap a picture to tick or untick it/)).toBeVisible();
+
+    // The middle of the other picture: ticked, and the sheet stays.
+    await picture('lighthouse.png').click();
+    await expect(sheet).toBeVisible();
+    await expect(box('lighthouse.png')).toHaveAttribute('aria-checked', 'true');
+    await expect(box('harbour.png')).toHaveAttribute('aria-checked', 'true');
+    await expect(sheet.getByRole('button', { name: 'Use 2' })).toBeVisible();
+
+    // And again: unticked, the rest of the list untouched.
+    await picture('lighthouse.png').click();
+    await expect(box('lighthouse.png')).toHaveAttribute('aria-checked', 'false');
+    await expect(box('harbour.png')).toHaveAttribute('aria-checked', 'true');
+
+    // Clearing the list leaves the batch, and a tap picks one picture again.
+    await sheet.getByRole('button', { name: 'Clear' }).click();
+    await picture('lighthouse.png').click();
+    await expect(sheet).toBeHidden();
+    await expect(page.getByTestId('batch-strip')).toHaveCount(0);
+  });
+
+  /*
    * Endless runs on the server, where the list was not, so every round used
    * the same picture. Now each run takes the next, and the slot follows.
    */
@@ -8440,7 +8482,13 @@ test.describe('picking a picture out of a folder', () => {
     await expect(use).toHaveCount(0);
 
     await sheet.getByRole('checkbox').nth(0).click();
-    await sheet.getByRole('checkbox').nth(1).click();
+    // Once one is ticked, a tap on the picture itself ticks it too, rather
+    // than picking that one and dropping the list.
+    const second = await sheet.getByRole('checkbox').nth(1).getAttribute('aria-label');
+    const secondName = second!.replace(/^Add (.*) to the batch$/, '$1');
+    await sheet.getByRole('img', { name: secondName, exact: true }).click();
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole('checkbox').nth(1)).toHaveAttribute('aria-checked', 'true');
     await expect(sheet.getByRole('button', { name: 'Use 2' })).toBeVisible();
     await sheet.getByRole('button', { name: 'Use 2' }).click();
 

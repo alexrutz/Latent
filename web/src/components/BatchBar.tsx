@@ -17,6 +17,7 @@
 export function BatchBar({
   checked,
   batch,
+  selecting = false,
   onChange,
   onClose,
 }: {
@@ -24,6 +25,8 @@ export function BatchBar({
   checked: string[];
   /** The list the slot is already working through. */
   batch: string[];
+  /** A tap on a picture ticks it rather than picking it: said here, where the count is. */
+  selecting?: boolean;
   /** Hand the list back to the slot. An empty one ends the batch. */
   onChange: (list: string[]) => void;
   onClose: () => void;
@@ -36,6 +39,7 @@ export function BatchBar({
         {checked.length > 0
           ? `${checked.length} ticked — one per run, then back to the first.`
           : 'Nothing ticked.'}
+        {selecting && ' Tap a picture to tick or untick it.'}
       </span>
       {checked.length > 0 && (
         <button

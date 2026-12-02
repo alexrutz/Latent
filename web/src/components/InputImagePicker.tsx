@@ -117,10 +117,21 @@ export function InputImagePicker({
    * coming back to add one more shows the ones already in it.
    */
   const [checked, setChecked] = useState<string[]>(batch);
+  /*
+   * Selecting: once the first box is ticked, a tap anywhere on a picture ticks
+   * it too. Before that a tap picks the one picture and shuts the sheet, which
+   * is what you want nearly every time — and after it, that same tap threw a
+   * dozen careful ticks away for the one picture a thumb happened to land on.
+   * Reopening a slot that already has a list starts here, for the same reason.
+   */
+  const [selecting, setSelecting] = useState(batch.length > 0);
   useEffect(() => {
     // Only on the transition to open: `batch` changes when the ticking is
     // confirmed, and re-seeding on that would fight what it was just told.
-    if (open) setChecked(batch);
+    if (open) {
+      setChecked(batch);
+      setSelecting(batch.length > 0);
+    }
   }, [open]);
 
   const multiple = Boolean(onBatch);
@@ -138,6 +149,7 @@ export function InputImagePicker({
    * picking one does, and remembers what came back.
    */
   const tick = async (file: InputImage) => {
+    setSelecting(true);
     const known = copyOf(file);
     if (known) {
       setChecked((current) =>
@@ -329,7 +341,8 @@ export function InputImagePicker({
                   <button
                     type="button"
                     disabled={busy !== null}
-                    onClick={() => void use(file)}
+                    aria-pressed={selecting ? ticked.has(copyOf(file) ?? '') : undefined}
+                    onClick={() => void (multiple && selecting ? tick(file) : use(file))}
                     title={file.path}
                     className="relative block aspect-square w-full overflow-hidden rounded-lg border border-line bg-surface-2 active:opacity-80"
                   >
@@ -413,8 +426,11 @@ export function InputImagePicker({
           <BatchBar
             checked={checked}
             batch={batch}
+            selecting={selecting}
             onChange={(list) => {
               setChecked(list);
+              // Clearing the list is leaving the batch: a tap picks one again.
+              if (list.length === 0) setSelecting(false);
               onBatch?.(list);
             }}
             onClose={onClose}
