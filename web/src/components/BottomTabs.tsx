@@ -137,7 +137,7 @@ export function BottomTabs({ raised = false }: { raised?: boolean } = {}) {
     */
     <nav
       className={cn(
-        'safe-b relative shrink-0 touch-none bg-surface/95 backdrop-blur',
+        'latent-tabbar safe-b relative shrink-0 touch-none bg-surface/95 backdrop-blur',
         raised && 'z-90',
       )}
     >

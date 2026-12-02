@@ -9209,3 +9209,84 @@ test.describe('the supervisor', () => {
     await page.screenshot({ path: 'test-results/105-supervisor-failed.png' });
   });
 });
+
+test.describe('designs', () => {
+  const DESIGNS = [
+    { label: 'iOS', value: 'ios' },
+    { label: 'HeroUI', value: 'hero' },
+    { label: 'shadcn/ui', value: 'shadcn' },
+    { label: 'Classic', value: 'classic' },
+  ] as const;
+
+  /**
+   * Each library draws the switch its own way, and the switch has to stay the
+   * same control underneath: a named switch whose state is read out, whose
+   * drawing stays inside it, and which flips once per tap.
+   */
+  test('switches the whole app to each design and back, keeping every control', async ({
+    page,
+  }) => {
+    await open(page, '/settings?in=pictures');
+    const root = page.locator('html');
+    await expect(root).toHaveAttribute('data-design', 'classic');
+
+    for (const design of DESIGNS) {
+      const choice = page.getByRole('group', { name: 'Design' }).getByRole('button', {
+        name: new RegExp(`^${design.label.replace('/', '\\/')}`),
+      });
+      await choice.click();
+      await expect(choice).toHaveAttribute('aria-pressed', 'true');
+      await expect(root).toHaveAttribute('data-design', design.value);
+
+      const blur = page.getByRole('switch', { name: 'Blur every image' });
+      await expect(blur).toHaveAttribute('aria-checked', 'false');
+      await blur.click();
+      await expect(blur).toHaveAttribute('aria-checked', 'true');
+      await expect(root).toHaveAttribute('data-blur', 'on');
+
+      // Whatever the library draws stays inside the control.
+      const track = (await blur.boundingBox())!;
+      for (const part of await blur.locator('span').all()) {
+        const box = await part.boundingBox();
+        if (!box || box.width < 2) continue;
+        expect(box.x).toBeGreaterThanOrEqual(track.x - 1);
+        expect(box.x + box.width).toBeLessThanOrEqual(track.x + track.width + 1);
+      }
+
+      // Konsta's drawing has a checkbox of its own; it must not be a second control.
+      await expect(blur.locator('input')).toHaveCount(design.value === 'ios' ? 1 : 0);
+      await expect(page.getByRole('checkbox')).toHaveCount(0);
+      if (design.value === 'ios') {
+        // Nor something the keyboard can land on.
+        await expect(blur.locator('[inert]')).toHaveCount(1);
+      }
+
+      await blur.click();
+      await expect(blur).toHaveAttribute('aria-checked', 'false');
+
+      // A button is still a button with its name, under every library.
+      await expect(page.getByRole('button', { name: 'Delete all generated media…' })).toBeVisible();
+
+      if (process.env.LATENT_DESIGN_SHOTS) {
+        await page.screenshot({ path: `${process.env.LATENT_DESIGN_SHOTS}/${design.value}.png` });
+      }
+    }
+  });
+
+  test('keeps the chosen design across a reload, before the first paint', async ({ page }) => {
+    await open(page, '/settings?in=pictures');
+    await page.getByRole('group', { name: 'Design' }).getByRole('button', { name: /^iOS/ }).click();
+    await page.reload();
+    // Set by the entry script, so it is there as soon as the page is.
+    await expect(page.locator('html')).toHaveAttribute('data-design', 'ios');
+    await expect(page.locator('html')).toHaveClass(/k-ios/);
+    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#000000');
+
+    await page
+      .getByRole('group', { name: 'Design' })
+      .getByRole('button', { name: /^Classic/ })
+      .click();
+    await expect(page.locator('html')).not.toHaveClass(/k-ios/);
+    await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#0a0a0f');
+  });
+});

@@ -1,0 +1,230 @@
+/*
+ * The designs: one app, drawn by different component libraries.
+ *
+ * Every screen is written against Latent's tokens — `bg-surface`, `text-muted`,
+ * `border-line`, `rounded-xl` — and Tailwind turns each of those into a
+ * `var(--…)`. So a design is first of all a block that redefines those
+ * variables on the root, and every screen follows without knowing designs
+ * exist. Nothing here is in a layer, so it outranks the defaults in `@theme`
+ * whatever order they arrive in.
+ *
+ * The shared controls go one step further and render the library's own
+ * component (see `components/ui.tsx`). Those components bring their own
+ * stylesheets, imported here — and imported selectively, because both
+ * libraries ship a global theme that would otherwise restyle every page.
+ */
+
+/* ------------------------------------------------------------------ */
+/* Konsta UI — the iOS design                                          */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Konsta's styles — its iOS variants, hairlines, colour plugin — without its
+ * `@source` lines, which would have Tailwind generate every class every Konsta
+ * component can use and more than double the stylesheet. Only the components
+ * Latent renders are scanned. Everything here is behind `.k-ios` or `.dark`,
+ * which only the iOS design puts on the root.
+ */
+@import 'konsta/theme.css';
+@source '../../node_modules/konsta/react/components/Button.js';
+@source '../../node_modules/konsta/react/components/Toggle.js';
+@source '../../node_modules/konsta/react/components/Preloader.js';
+@source '../../node_modules/konsta/shared/classes/ButtonClasses.js';
+@source '../../node_modules/konsta/shared/classes/ToggleClasses.js';
+@source '../../node_modules/konsta/shared/classes/PreloaderClasses.js';
+@source '../../node_modules/konsta/shared/colors/ButtonColors.js';
+@source '../../node_modules/konsta/shared/colors/ToggleColors.js';
+@source '../../node_modules/konsta/shared/colors/PreloaderColors.js';
+
+/*
+ * The one rule of Konsta's that reaches past its own classes: grey-scale
+ * antialiasing on the whole page. Right for San Francisco on iOS, and a change
+ * nobody asked for under the other designs, so it is handed back to them.
+ */
+:root:not(.k-ios) body {
+  -webkit-font-smoothing: auto;
+  -moz-osx-font-smoothing: auto;
+}
+
+/* Konsta derives its whole palette from one colour: iOS's dark-mode blue. */
+@theme {
+  --color-brand-primary: #0a84ff;
+}
+
+/* ------------------------------------------------------------------ */
+/* HeroUI — its component styles, without its global theme             */
+/* ------------------------------------------------------------------ */
+
+/*
+ * HeroUI v3 separates looks from behaviour: `@heroui/styles` is a set of
+ * classes (`button button--primary`, `switch__thumb`) that its React
+ * components render, and that work on a plain element just as well. Latent's
+ * controls keep their own elements and behaviour and wear these.
+ *
+ * Its full stylesheet is not imported. It re-imports Tailwind, sets a border
+ * colour on every element, and redefines `--radius-lg`, `--color-surface` and
+ * `--color-muted` in terms of variables only its own theme defines — which
+ * would change the corners and colours of every screen under every design.
+ * Instead: the utilities its components lean on, the three components used,
+ * and below, the handful of theme names they ask for that Latent does not
+ * have. Where the names are shared — surface, muted, accent, danger — they
+ * already mean the same thing here, so HeroUI uses Latent's.
+ */
+@import '@heroui/styles/utilities';
+@import '@heroui/styles/components/button.css' layer(components);
+@import '@heroui/styles/components/switch.css' layer(components);
+@import '@heroui/styles/components/card.css' layer(components);
+
+@theme inline {
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --color-border: var(--border);
+  --color-focus: var(--focus);
+  --color-default: var(--default);
+  --color-default-foreground: var(--default-foreground);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-segment: var(--segment);
+  --color-segment-foreground: var(--segment-foreground);
+  --color-surface-secondary: var(--surface-secondary);
+  --color-surface-tertiary: var(--surface-tertiary);
+  --shadow-surface: var(--surface-shadow);
+  --shadow-field: var(--field-shadow);
+  --ease-smooth: ease;
+  --ease-out-fluid: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/*
+ * HeroUI's own variables, spelled in Latent's tokens. Set under every design,
+ * not only HeroUI's, because they cost nothing where no HeroUI class is drawn
+ * and it keeps them following whatever the tokens are.
+ */
+:root {
+  --background: var(--color-ink);
+  --foreground: var(--color-body);
+  --surface: var(--color-surface);
+  --surface-secondary: var(--color-surface-2);
+  --surface-tertiary: var(--color-surface-3);
+  --muted: var(--color-muted);
+  --border: var(--color-line);
+  --focus: var(--color-accent);
+  --default: var(--color-surface-2);
+  --default-hover: var(--color-surface-3);
+  --default-foreground: var(--color-body);
+  --accent: var(--color-accent);
+  --accent-hover: var(--color-accent-hi);
+  --accent-foreground: #fff;
+  --accent-soft-foreground: var(--color-accent);
+  --danger: var(--color-danger);
+  --danger-hover: color-mix(in oklab, var(--color-danger) 90%, white 10%);
+  --danger-foreground: #fff;
+  --danger-soft: color-mix(in oklab, var(--color-danger) 15%, transparent);
+  --danger-soft-hover: color-mix(in oklab, var(--color-danger) 22%, transparent);
+  --danger-soft-foreground: var(--color-danger);
+  --segment: var(--color-surface-3);
+  --segment-foreground: var(--color-body);
+  --surface-shadow: 0 0 0 0 transparent inset;
+  --field-shadow: 0 0 0 0 transparent inset;
+  --cursor-interactive: pointer;
+  --cursor-disabled: not-allowed;
+  --disabled-opacity: 0.5;
+  --ring-offset-width: 2px;
+}
+
+/* ------------------------------------------------------------------ */
+/* The token blocks                                                    */
+/* ------------------------------------------------------------------ */
+
+/*
+ * iOS: the system's dark palette. True black behind everything, as iOS does
+ * on OLED; grouped surfaces in its three greys; hairline separators; the
+ * system font; and corners a little rounder on sheets, a little tighter on
+ * buttons.
+ */
+:root[data-design='ios'] {
+  --color-ink: #000000;
+  --color-surface: #1c1c1e;
+  --color-surface-2: #2c2c2e;
+  --color-surface-3: #3a3a3c;
+  --color-line: #38383a;
+  --color-body: #ffffff;
+  --color-muted: #98989f;
+  --color-accent: #0a84ff;
+  --color-accent-hi: #409cff;
+  --color-danger: #ff453a;
+  --color-success: #30d158;
+  --color-warn: #ffd60a;
+  --radius-sheet: 0.875rem;
+  --radius-xl: 0.625rem;
+  --radius-2xl: 0.875rem;
+}
+
+/*
+ * HeroUI: its dark theme's greys and blue, and its round, soft shapes — big
+ * radii, no borders where a step in surface says the same thing.
+ */
+:root[data-design='hero'] {
+  --color-ink: oklch(12% 0.005 285.823);
+  --color-surface: oklch(0.2103 0.0059 285.89);
+  --color-surface-2: oklch(0.257 0.0037 286.14);
+  --color-surface-3: oklch(0.31 0.006 286.033);
+  --color-line: oklch(28% 0.006 286.033);
+  --color-body: oklch(0.9911 0 0);
+  --color-muted: oklch(70.5% 0.015 286.067);
+  --color-accent: oklch(0.6204 0.195 253.83);
+  --color-accent-hi: oklch(0.67 0.18 253.83);
+  --color-danger: oklch(0.6532 0.2328 25.74);
+  --color-success: oklch(0.7329 0.1935 150.81);
+  --color-warn: oklch(0.8203 0.1388 76.34);
+  --radius-sheet: 2rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.5rem;
+}
+
+/*
+ * shadcn/ui: zinc greys with the violet accent, a translucent white for every
+ * border, and the tight 0.625rem radius it builds everything from.
+ */
+:root[data-design='shadcn'] {
+  --color-ink: oklch(0.141 0.005 285.823);
+  --color-surface: oklch(0.21 0.006 285.885);
+  --color-surface-2: oklch(0.274 0.006 286.033);
+  --color-surface-3: oklch(0.33 0.006 286.033);
+  --color-line: oklch(1 0 0 / 10%);
+  --color-body: oklch(0.985 0 0);
+  --color-muted: oklch(0.705 0.015 286.067);
+  --color-accent: oklch(0.541 0.281 293.009);
+  --color-accent-hi: oklch(0.606 0.25 292.717);
+  --color-danger: oklch(0.704 0.191 22.216);
+  --color-success: oklch(0.723 0.219 149.579);
+  --color-warn: oklch(0.795 0.184 86.047);
+  --radius-sheet: 0.75rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.625rem;
+  --radius-2xl: 0.875rem;
+}
+
+/* San Francisco, wherever there is one. */
+:root[data-design='ios'] body {
+  font-family: var(--font-ios);
+}
+
+/*
+ * iOS separates with hairlines and blurs its bars. The tab bar and the
+ * sheets get both; nothing else needs to know.
+ */
+:root[data-design='ios'] .latent-tabbar {
+  background-color: color-mix(in oklab, var(--color-surface) 78%, transparent);
+  backdrop-filter: saturate(180%) blur(20px);
+  box-shadow: 0 -0.5px 0 var(--color-line);
+}
+
+:root[data-design='ios'] .latent-sheet {
+  border-color: transparent;
+}
+
+/* HeroUI draws its panels on a shadow instead of a line. */
+:root[data-design='hero'] .latent-sheet {
+  border-color: transparent;
+  box-shadow: 0 0 1px 0 rgb(255 255 255 / 0.3) inset;
+}

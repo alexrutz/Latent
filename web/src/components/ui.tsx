@@ -7,6 +7,10 @@ import {
   type ReactNode,
 } from 'react';
 
+import { buttonVariants, cardVariants } from '@heroui/styles';
+import { Button as KonstaButton, Preloader as KonstaPreloader } from 'konsta/react';
+
+import { useDesign, type Design } from '../state/design';
 import { useDesk } from '../state/layout';
 
 export function cn(...parts: (string | false | null | undefined)[]): string {
@@ -94,6 +98,52 @@ const SIZES = {
   lg: 'h-12 px-5 text-base rounded-xl',
 };
 
+/*
+ * The same four kinds of button in each library's own words.
+ *
+ * Each library is asked for its nearest match rather than made to look like
+ * Latent's: iOS's secondary is a tinted button, HeroUI's a soft grey pill,
+ * shadcn's a flat secondary block. Sizes carry over as each library's own
+ * small/medium/large, with Latent's tap-target heights kept as a floor, since
+ * a 32-pixel button is not a better button for having been drawn by someone
+ * else.
+ */
+const SHADCN_VARIANTS: Record<ButtonVariant, string> = {
+  primary:
+    'bg-accent text-white shadow-xs hover:bg-accent/90 active:bg-accent/90 disabled:bg-surface-3 disabled:text-muted',
+  secondary: 'bg-surface-2 text-body shadow-xs hover:bg-surface-2/80 active:bg-surface-3',
+  ghost: 'bg-transparent text-muted hover:bg-surface-2 hover:text-body active:bg-surface-2',
+  danger: 'bg-danger/20 text-danger hover:bg-danger/30 active:bg-danger/30',
+};
+
+const SHADCN_SIZES = {
+  xs: 'h-8 px-2 text-[13px] rounded-md gap-1.5',
+  sm: 'h-8 px-3 text-sm rounded-md gap-1.5',
+  md: 'h-10 px-4 text-sm rounded-md',
+  lg: 'h-11 px-6 text-base rounded-md',
+};
+
+const HERO_VARIANTS = {
+  primary: 'primary',
+  secondary: 'tertiary',
+  ghost: 'ghost',
+  danger: 'danger-soft',
+} as const;
+
+const HERO_SIZES = { xs: 'sm', sm: 'sm', md: 'md', lg: 'lg' } as const;
+
+/* Konsta's iOS button colours for the danger kind: its tinted style, in red. */
+const KONSTA_DANGER = {
+  tonalBgIos: 'bg-danger/15 active:bg-danger/25',
+  tonalTextIos: 'text-danger',
+};
+
+/* And the ghost kind, which iOS draws as a plain-text button in the muted grey. */
+const KONSTA_GHOST = {
+  textIos: 'text-muted',
+  clearBgIos: 'bg-transparent active:bg-surface-2',
+};
+
 export function Button({
   variant = 'secondary',
   size = 'md',
@@ -104,7 +154,91 @@ export function Button({
   disabled,
   ...rest
 }: ButtonProps) {
+  const design = useDesign((state) => state.design);
   const stretch = fullWidth ?? size === 'lg';
+  const content = (
+    <>
+      {busy && <Spinner className="size-4" />}
+      {children}
+    </>
+  );
+
+  if (design === 'ios') {
+    return (
+      <KonstaButton
+        {...rest}
+        // Konsta makes every button `role="button" tabIndex="0"` — redundant
+        // on a <button>, and a stray tab stop on a disabled one.
+        role={undefined}
+        tabIndex={rest.tabIndex}
+        type={rest.type ?? 'button'}
+        disabled={disabled || busy}
+        tonal={variant === 'secondary' || variant === 'danger'}
+        clear={variant === 'ghost'}
+        small={size === 'xs' || size === 'sm'}
+        large={size === 'lg'}
+        rounded={size === 'lg'}
+        inline={!stretch}
+        colors={
+          variant === 'danger' ? KONSTA_DANGER : variant === 'ghost' ? KONSTA_GHOST : undefined
+        }
+        className={cn(
+          'gap-2 select-none',
+          size === 'xs' && 'px-2 text-[13px]',
+          size === 'md' && 'h-10',
+          size === 'lg' && 'h-12',
+          stretch ? 'w-full' : 'w-auto',
+          className,
+        )}
+      >
+        {content}
+      </KonstaButton>
+    );
+  }
+
+  if (design === 'hero') {
+    return (
+      <button
+        type="button"
+        {...rest}
+        disabled={disabled || busy}
+        data-pending={busy || undefined}
+        className={cn(
+          buttonVariants({
+            variant: HERO_VARIANTS[variant],
+            size: HERO_SIZES[size],
+            fullWidth: stretch,
+          }),
+          size === 'md' && 'h-10',
+          size === 'lg' && 'h-12',
+          className,
+        )}
+      >
+        {content}
+      </button>
+    );
+  }
+
+  if (design === 'shadcn') {
+    return (
+      <button
+        type="button"
+        {...rest}
+        disabled={disabled || busy}
+        className={cn(
+          'inline-flex items-center justify-center gap-2 font-medium whitespace-nowrap transition-all outline-none select-none',
+          'focus-visible:ring-[3px] focus-visible:ring-accent/50 disabled:pointer-events-none disabled:opacity-50',
+          SHADCN_VARIANTS[variant],
+          SHADCN_SIZES[size],
+          stretch && 'w-full',
+          className,
+        )}
+      >
+        {content}
+      </button>
+    );
+  }
+
   return (
     <button
       {...rest}
@@ -118,13 +252,21 @@ export function Button({
         className,
       )}
     >
-      {busy && <Spinner className="size-4" />}
-      {children}
+      {content}
     </button>
   );
 }
 
 export function Spinner({ className }: { className?: string }) {
+  const design = useDesign((state) => state.design);
+  if (design === 'ios') {
+    // iOS's own activity indicator, in whatever colour the text around it is.
+    return (
+      <span aria-hidden className={cn('inline-grid shrink-0', className)}>
+        <KonstaPreloader colors={{ iconIos: 'text-current' }} className="size-full!" />
+      </span>
+    );
+  }
   return (
     <svg className={cn('animate-spin', className)} viewBox="0 0 24 24" fill="none" aria-hidden>
       <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" />
@@ -237,7 +379,7 @@ export function Sheet({
         aria-modal="true"
         aria-label={typeof title === 'string' ? title : 'Options'}
         className={cn(
-          'animate-rise sheet-safe-b relative flex flex-col rounded-t-[var(--radius-sheet)]',
+          'latent-sheet animate-rise sheet-safe-b relative flex flex-col rounded-t-[var(--radius-sheet)]',
           'border-t border-line bg-surface',
           /*
            * `svh`, not `dvh`.
@@ -388,12 +530,27 @@ export function Card({
   className,
   ...rest
 }: { children: ReactNode; className?: string } & HTMLAttributes<HTMLDivElement>) {
+  const design = useDesign((state) => state.design);
   return (
-    <div {...rest} className={cn('rounded-xl border border-line bg-surface p-3', className)}>
+    <div {...rest} className={cn(CARD_FACE[design], className)}>
       {children}
     </div>
   );
 }
+
+/*
+ * A card in each design's own shape. iOS groups with no outline at all — the
+ * step from black to its grey is the edge. HeroUI's is its own `card`, a soft
+ * borderless panel; its built-in gap is taken back out, since every card here
+ * spaces its own content and would otherwise get both. shadcn keeps the line,
+ * fainter, and a slight shadow.
+ */
+const CARD_FACE: Record<Design, string> = {
+  classic: 'rounded-xl border border-line bg-surface p-3',
+  ios: 'rounded-xl bg-surface p-3',
+  hero: cn(cardVariants().base(), 'block gap-0 p-3'),
+  shadcn: 'rounded-xl border border-line bg-surface p-3 shadow-sm',
+};
 
 export function EmptyState({
   icon,

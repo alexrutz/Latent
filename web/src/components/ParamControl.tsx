@@ -8,6 +8,8 @@ import {
   referenceKindsOf,
 } from '@latent/shared';
 import type { InputImage, ParamField, WidgetValue } from '@latent/shared';
+import { switchVariants } from '@heroui/styles';
+import { Toggle as KonstaToggle } from 'konsta/react';
 
 import { api, browseThumbUrl, imageUrl, inputImageUrl } from '../api/client';
 import { useOllamaModels } from '../api/queries';
@@ -16,6 +18,7 @@ import { InputImagePicker } from './InputImagePicker';
 import { NumericInput } from './NumericInput';
 import { FolderImagePicker } from './FolderImagePicker';
 import { Button, cn, ErrorNote, Sheet, Spinner } from './ui';
+import { useDesign } from '../state/design';
 import { useFileDrop } from '../state/dropFiles';
 import { useFormDrafts } from '../state/formDraft';
 
@@ -1065,6 +1068,80 @@ export function Toggle({
    */
   label?: string;
 }) {
+  const design = useDesign((state) => state.design);
+
+  /*
+   * One control under every design: a button that is a switch. What changes
+   * is what is drawn inside it — Konsta's iOS switch, HeroUI's switch track —
+   * so the name, the role and the state a screen reader hears are the same
+   * whichever library is drawing, and so is everything that finds the switch
+   * by them. The drawing is `inert`: Konsta's has a checkbox of its own inside,
+   * which must not become a second thing to tab to.
+   */
+  if (design === 'ios') {
+    return (
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        onClick={() => onChange(!checked)}
+        className="shrink-0 rounded-full"
+      >
+        <KonstaToggle
+          component="span"
+          checked={checked}
+          readOnly
+          inert
+          aria-hidden
+          className="pointer-events-none"
+        />
+      </button>
+    );
+  }
+
+  if (design === 'hero') {
+    const slots = switchVariants({ size: 'lg' });
+    return (
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        onClick={() => onChange(!checked)}
+        className={cn(slots.base(), 'shrink-0')}
+      >
+        <span className={slots.control()}>
+          <span className={slots.thumb()} />
+        </span>
+      </button>
+    );
+  }
+
+  if (design === 'shadcn') {
+    return (
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        onClick={() => onChange(!checked)}
+        className={cn(
+          'inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-transparent shadow-xs transition-all outline-none',
+          'focus-visible:ring-[3px] focus-visible:ring-accent/50',
+          checked ? 'bg-accent' : 'bg-surface-3',
+        )}
+      >
+        <span
+          className={cn(
+            'pointer-events-none block size-5 rounded-full ring-0 transition-transform',
+            checked ? 'translate-x-[calc(100%+2px)] bg-white' : 'translate-x-0.5 bg-body',
+          )}
+        />
+      </button>
+    );
+  }
+
   return (
     <button
       type="button"

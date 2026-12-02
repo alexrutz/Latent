@@ -76,6 +76,7 @@ import { WanderSetup } from '../components/WanderSetup';
 import { Button, Card, cn, ErrorNote, Row, Sheet, Spinner } from '../components/ui';
 import { useDesk } from '../state/layout';
 import { useBlur } from '../state/blur';
+import { DESIGNS, useDesign } from '../state/design';
 import { ConnectionsScreen } from './ConnectionsScreen';
 import { TerminalScreen } from './TerminalScreen';
 
@@ -989,7 +990,8 @@ export function SettingsScreen() {
             <section className="space-y-2">
               <h2 className="text-xs font-medium tracking-wide text-muted uppercase">Display</h2>
               <Card className="space-y-3">
-                <div className="flex items-center justify-between gap-3">
+                <DesignPicker />
+                <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
                   <div className="min-w-0">
                     <p className="text-sm">Blur every image</p>
                     <p className="text-xs text-muted">
@@ -3505,4 +3507,47 @@ function formatBytes(bytes: number): string {
   const mb = bytes / 1024 ** 2;
   // A single PNG is often well under a megabyte, and "0 MB" is not a size.
   return mb >= 1 ? `${Math.round(mb)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+/**
+ * Which library draws the app. Applied the moment it is tapped, so the choice
+ * is made by looking rather than by reading.
+ */
+function DesignPicker() {
+  const design = useDesign((state) => state.design);
+  const setDesign = useDesign((state) => state.set);
+  return (
+    <div className="space-y-2">
+      <div>
+        <p className="text-sm">Design</p>
+        <p className="text-xs text-muted">
+          The component library the app is drawn with. Kept on this device.
+        </p>
+      </div>
+      <div role="group" aria-label="Design" className="grid grid-cols-2 gap-2">
+        {DESIGNS.map((option) => {
+          const active = option.value === design;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setDesign(option.value)}
+              className={cn(
+                'flex flex-col items-start gap-1 rounded-lg border px-3 py-2 text-left',
+                active
+                  ? 'border-accent bg-accent/15'
+                  : 'border-transparent bg-surface-2 active:bg-surface-3',
+              )}
+            >
+              <span className={cn('text-sm font-medium', active && 'text-accent')}>
+                {option.label}
+              </span>
+              <span className="text-[11px] leading-snug text-muted">{option.hint}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }

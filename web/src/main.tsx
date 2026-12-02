@@ -2,14 +2,18 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
+import { KonstaProvider } from 'konsta/react';
 import { registerSW } from 'virtual:pwa-register';
 
 import { App } from './App';
 import { apply as applyBlur, useBlur } from './state/blur';
+import { apply as applyDesign, useDesign } from './state/design';
 import './index.css';
 
 // Before the first paint, so a blurred app never flashes its pictures.
 applyBlur(useBlur.getState().blurred);
+// And in the right design, so it never flashes the default one first.
+applyDesign(useDesign.getState().design);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -66,9 +70,15 @@ if (!container) throw new Error('Missing #root');
 createRoot(container).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
+      {/*
+        Konsta's components read their theme from here. Only the iOS design
+        renders any, so it is always iOS and always dark.
+      */}
+      <KonstaProvider theme="ios" dark>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </KonstaProvider>
     </QueryClientProvider>
   </StrictMode>,
 );
