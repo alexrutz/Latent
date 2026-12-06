@@ -54,7 +54,7 @@ def bundle(pictures: Sequence[Any], videos: Sequence[Any], soundtracks: Sequence
         entry: Dict[str, Any] = {
             "kind": slot.kind,
             "label": placement.label,
-            "name": os.path.basename(names.get(f"{key}_{slot.index}", "") or ""),
+            "name": _display_name(names.get(f"{key}_{slot.index}", "")),
             "value": slot.value,
         }
         if slot.kind == "video" and slot.audio is not None:
@@ -62,6 +62,14 @@ def bundle(pictures: Sequence[Any], videos: Sequence[Any], soundtracks: Sequence
             entry["audio_label"] = f"<Audio {_soundtrack_ordinal(slots, slot)}>"
         out.append(entry)
     return out
+
+
+def _display_name(value: str) -> str:
+    """The file a slot came from, or the description the picker gave it."""
+    value = (value or "").strip()
+    if not value or value.startswith("first frame of "):
+        return value
+    return os.path.basename(value)
 
 
 def references_to_content(references: Optional[Sequence[Dict[str, Any]]], *,

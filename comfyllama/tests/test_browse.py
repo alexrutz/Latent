@@ -459,9 +459,11 @@ class TestThePicker(BrowseTestCase):
     def test_the_switches_come_after_every_path(self):
         """Widget values are positional — an inserted widget shifts the rest."""
         names = list(self.node().INPUT_TYPES()["optional"])
-        paths = [name for name in names if not name.startswith("use_")]
+        # Added later still, so it comes after both.
+        later = ["first_frame_as_picture"]
+        paths = [name for name in names if not name.startswith("use_") and name not in later]
         switches = [name for name in names if name.startswith("use_")]
-        self.assertEqual(names, paths + switches)
+        self.assertEqual(names, paths + switches + later)
 
     def test_a_switched_off_slot_hands_out_nothing(self):
         node = self.node()()
@@ -618,3 +620,41 @@ class TestTheDurationNode(BrowseTestCase):
     def test_an_empty_slot_gives_the_shortest_duration(self):
         self.assertEqual(self.duration().measure(None), (4, 107, 0.0, 0, 0.0))
         self.assertEqual(self.duration().measure(None, min_duration=5)[0], 5)
+
+
+@unittest.skipUnless(CAN_DECODE, "Pillow, numpy and torch are required")
+class TestFirstFrameAsPicture(BrowseTestCase):
+    """An empty picture_1 takes the first video's opening frame."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        write_clip(os.path.join(self.root, "walk.mp4"), seconds=1.0, fps=24)
+
+    def pick(self, **kwargs):
+        from comfyllama.nodes.refpicker import MiniMaxH3ReferencePicker
+
+        return MiniMaxH3ReferencePicker().pick(**kwargs)
+
+    def test_the_first_frame_fills_an_empty_picture_1(self):
+        outputs = self.pick(video_1=f"{self.key}/walk.mp4")
+        picture, clip = outputs[0], outputs[9]
+        self.assertEqual(tuple(picture.shape), (1,) + tuple(clip.shape[1:]))
+        self.assertTrue(bool((picture[0] == clip[0]).all()))
+        labels = [(r["label"], r["name"]) for r in outputs[18]]
+        self.assertEqual(labels[0], ("<Picture 1>", "first frame of walk.mp4"))
+        self.assertEqual(labels[1], ("<Video 1>", "walk.mp4"))
+
+    def test_a_chosen_picture_1_is_kept(self):
+        from PIL import Image
+
+        Image.new("RGB", (8, 4), (255, 0, 0)).save(os.path.join(self.root, "own.png"))
+        outputs = self.pick(picture_1=f"{self.key}/own.png", video_1=f"{self.key}/walk.mp4")
+        self.assertEqual(tuple(outputs[0].shape), (1, 4, 8, 3))
+
+    def test_switched_off_or_not_wanted_leaves_it_empty(self):
+        self.assertIsNone(self.pick(video_1=f"{self.key}/walk.mp4", use_picture_1=False)[0])
+        self.assertIsNone(
+            self.pick(video_1=f"{self.key}/walk.mp4", first_frame_as_picture=False)[0])
+
+    def test_no_video_no_picture(self):
+        self.assertIsNone(self.pick()[0])

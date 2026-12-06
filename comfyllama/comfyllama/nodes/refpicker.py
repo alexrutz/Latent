@@ -243,6 +243,18 @@ class MiniMaxH3ReferencePicker:
         for index in range(1, MAX_AUDIOS + 1):
             optional[f"use_audio_{index}"] = _switch("audio", index, "Reference audio")
 
+        # Last of all, for the same reason as the switches above.
+        optional["first_frame_as_picture"] = ("BOOLEAN", {
+            "default": True,
+            "label_on": "video's first frame fills picture 1",
+            "label_off": "picture 1 stays empty",
+            "tooltip": "When picture_1 is empty and a video is chosen, picture_1 "
+                       "hands out the first frame of the first switched-on video — "
+                       "the still the clip starts from, as <Picture 1>. A picture "
+                       "chosen for picture_1, or picture_1 switched off, always "
+                       "wins.",
+        })
+
         return {
             "required": {
                 "video_fps": ("INT", {
@@ -354,12 +366,26 @@ class MiniMaxH3ReferencePicker:
             path = path_of(f"audio_{index}")
             audios.append(load_audio(path) if path else None)
 
+        # An empty first picture takes the first video's opening frame: the
+        # still the clip starts from is the picture it most needs beside it.
+        # Only when the slot is empty and switched on — a picture somebody
+        # chose, or a slot they turned off, is a decision this does not undo.
+        names = {name: str(kwargs.get(name) or "") for name in kwargs
+                 if name.startswith(("picture_", "video_", "audio_"))}
+        if (kwargs.get("first_frame_as_picture", True)
+                and kwargs.get("use_picture_1", True)
+                and pictures and pictures[0] is None):
+            for index, clip in enumerate(videos, start=1):
+                if clip is not None and int(clip.shape[0]) > 0:
+                    pictures[0] = clip[:1]
+                    source = os.path.basename(names.get(f"video_{index}", ""))
+                    names["picture_1"] = f"first frame of {source}" if source else ""
+                    break
+
         filled = sum(1 for entry in pictures + videos + audios if entry is not None)
         print(f"[comfyllama] MiniMax H3 reference picker: {filled} slot(s) filled")
 
         # Everything above in one bundle, for a chat node writing the prompt.
-        names = {name: str(kwargs.get(name) or "") for name in kwargs
-                 if name.startswith(("picture_", "video_", "audio_"))}
         references = bundle(pictures, videos, soundtracks, audios, names)
 
         return (*pictures, *videos, *soundtracks, *audios, references)

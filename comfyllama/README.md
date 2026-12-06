@@ -231,6 +231,14 @@ Videos are resampled to `video_fps` (24, what H3 expects) and trimmed to
 ComfyUI's own loaders use, rather than a second decoder with its own opinions
 about frame rates and sample formats.
 
+### A video's first frame as picture 1
+
+When `picture_1` is empty and a video is chosen, `picture_1` hands out the first
+frame of the first switched-on video, so the still the clip starts from is
+`<Picture 1>` for H3 and for the `references` bundle (where it is named "first
+frame of walk.mp4"). A picture chosen for `picture_1`, or `picture_1` switched
+off, always wins; `first_frame_as_picture` turns the behaviour off.
+
 ### Letting the LLM see the references too
 
 The picker's last output, **references**, is every switched-on slot on one wire:
