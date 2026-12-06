@@ -181,9 +181,17 @@ def media_inputs(lazy: bool = True) -> Dict[str, Any]:
                    "model that takes audio, and llama-server started with the "
                    "matching --mmproj.",
     }
+    references: Dict[str, Any] = {
+        "tooltip": "Optional. Everything switched on in the MiniMax H3 reference "
+                   "picker, on one wire: every picture, every clip (frames and "
+                   "soundtrack) and every sound, each introduced to the model "
+                   "by the label H3 will use — <Picture 1>, <Video 1>, <Audio 2> "
+                   "— so the prompt it writes refers to them correctly.",
+    }
     if lazy:
         video["lazy"] = True
         audio["lazy"] = True
+        references["lazy"] = True
 
     return {
         "video": ("IMAGE", video),
@@ -209,6 +217,15 @@ def media_inputs(lazy: bool = True) -> Dict[str, Any]:
             "tooltip": "Off ignores whatever is wired to 'audio'. The nodes "
                        "feeding it are not run at all.",
         }),
+        # Last, after every widget above, so a saved workflow's values keep
+        # their places. See ``comfyllama.references``.
+        "references": ("LLAMA_REFERENCES", references),
+        "use_references": ("BOOLEAN", {
+            "default": True,
+            "label_on": "send references",
+            "label_off": "no references",
+            "tooltip": "Off ignores whatever is wired to 'references'.",
+        }),
     }
 
 
@@ -222,6 +239,8 @@ def active_media(kwargs: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "video": kwargs.get("video") if kwargs.get("use_video", True) else None,
         "audio": kwargs.get("audio") if kwargs.get("use_audio", True) else None,
+        "references": (kwargs.get("references")
+                       if kwargs.get("use_references", True) else None),
     }
 
 
@@ -272,7 +291,8 @@ def wants_image(kwargs: Dict[str, Any]) -> List[str]:
 def media_switches() -> List[Tuple[str, str]]:
     """Every lazy media input, with the switch that governs it."""
     pictures = [(image_input_name(index), "use_image") for index in range(1, MAX_IMAGES + 1)]
-    return pictures + [("video", "use_video"), ("audio", "use_audio")]
+    return pictures + [("video", "use_video"), ("audio", "use_audio"),
+                       ("references", "use_references")]
 
 
 def generation_inputs() -> Dict[str, Any]:

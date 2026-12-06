@@ -14,7 +14,7 @@ from .common import (CATEGORY, CATEGORY_ADVANCED, active_image, active_media,
 
 
 def user_content(prompt: str, image=None, *, video=None, audio=None,
-                 video_frames: int = 8, max_size: int = 1024,
+                 references=None, video_frames: int = 8, max_size: int = 1024,
                  quality: int = 90):
     """The user turn's content.
 
@@ -27,7 +27,12 @@ def user_content(prompt: str, image=None, *, video=None, audio=None,
     The clip's frames sit with the pictures because that is what they are by the
     time they leave here — see ``sample_frames``.
     """
-    parts: List[Dict[str, Any]] = []
+    from ..references import references_to_content
+
+    # A reference bundle first, each piece under its label, then anything wired
+    # to the node's own sockets.
+    parts: List[Dict[str, Any]] = references_to_content(
+        references, frames=video_frames, max_size=max_size, quality=quality)
     # One picture (or batch), or several from the extra inputs, in order.
     for picture in image if isinstance(image, list) else [image]:
         if picture is not None:
@@ -44,9 +49,10 @@ def user_content(prompt: str, image=None, *, video=None, audio=None,
     return parts
 
 
-def require_vision_model(model, image, video=None, audio=None) -> None:
+def require_vision_model(model, image, video=None, audio=None, references=None) -> None:
     """In-process models can only take media if a projector was loaded."""
-    for name, value in (("image", image), ("video", video), ("audio", audio)):
+    for name, value in (("image", image), ("video", video), ("audio", audio),
+                        ("reference bundle", references)):
         if value is None or (isinstance(value, list) and not value):
             continue
         if not model.vision:
@@ -160,7 +166,8 @@ class LlamaCppChat:
                  image=None, image_max_size=1024, image_quality=90, **kwargs):
         image = active_image(image, use_image, kwargs)
         media = active_media(kwargs)
-        require_vision_model(model, image, media["video"], media["audio"])
+        require_vision_model(model, image, media["video"], media["audio"],
+                             media["references"])
         content = user_content(prompt, image, **media,
                                video_frames=kwargs.get("video_frames", 8),
                                max_size=image_max_size, quality=image_quality)
@@ -247,7 +254,8 @@ class LlamaCppVisionChat:
                  top_p, seed, image_max_size=1024, image_quality=90, messages=None,
                  sampling=None, grammar=None, **kwargs):
         media = active_media(kwargs)
-        require_vision_model(model, image, media["video"], media["audio"])
+        require_vision_model(model, image, media["video"], media["audio"],
+                             media["references"])
         content = user_content(prompt, image, **media,
                                video_frames=kwargs.get("video_frames", 8),
                                max_size=image_max_size, quality=image_quality)

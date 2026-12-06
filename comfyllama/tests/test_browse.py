@@ -431,10 +431,13 @@ class TestThePicker(BrowseTestCase):
         self.assertNotIn("picture_10", optional)
         self.assertIn("video_3", optional)
         self.assertIn("audio_3", optional)
-        # Nine pictures, three videos, three soundtracks, three audio.
-        self.assertEqual(len(node.RETURN_TYPES), 18)
+        # Nine pictures, three videos, three soundtracks, three audio — and,
+        # last so no saved link moves, all of them as one bundle.
+        self.assertEqual(len(node.RETURN_TYPES), 19)
         self.assertEqual(node.RETURN_NAMES[0], "picture_1")
         self.assertIn("video_1_audio", node.RETURN_NAMES)
+        self.assertEqual(node.RETURN_NAMES[-1], "references")
+        self.assertEqual(node.RETURN_TYPES[-1], "LLAMA_REFERENCES")
 
     def test_every_slot_says_what_it_can_browse(self):
         """The web extension reads this to filter the dialog."""
@@ -508,10 +511,14 @@ class TestThePicker(BrowseTestCase):
         Image.new("RGB", (8, 4), (0, 128, 255)).save(os.path.join(self.root, "ref.png"))
         outputs = self.node()().pick(picture_1=f"{self.key}/ref.png")
 
-        self.assertEqual(len(outputs), 18)
+        self.assertEqual(len(outputs), 19)
         self.assertEqual(tuple(outputs[0].shape), (1, 4, 8, 3))
         # Everything else is None, which is what the stock node drops.
-        self.assertTrue(all(entry is None for entry in outputs[1:]))
+        self.assertTrue(all(entry is None for entry in outputs[1:18]))
+        # And the bundle holds the one filled slot, labelled as H3 will see it.
+        references = outputs[18]
+        self.assertEqual([(r["kind"], r["label"], r["name"]) for r in references],
+                         [("image", "<Picture 1>", "ref.png")])
 
 
 def write_clip(path: str, seconds: float, fps: int, size: int = 16) -> None:

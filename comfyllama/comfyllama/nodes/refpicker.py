@@ -44,6 +44,7 @@ import os
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..browse import BrowseError, resolve_reference
+from ..references import REFERENCES_TYPE, bundle
 from .browser import load_image
 
 CATEGORY_MINIMAX = "comfyllama/minimax"
@@ -263,19 +264,23 @@ class MiniMaxH3ReferencePicker:
         *(["IMAGE"] * MAX_VIDEOS),
         *(["AUDIO"] * MAX_VIDEOS),
         *(["AUDIO"] * MAX_AUDIOS),
+        # Last, so every saved link to the outputs above keeps its index.
+        REFERENCES_TYPE,
     )
     RETURN_NAMES = (
         *[f"picture_{i}" for i in range(1, MAX_PICTURES + 1)],
         *[f"video_{i}" for i in range(1, MAX_VIDEOS + 1)],
         *[f"video_{i}_audio" for i in range(1, MAX_VIDEOS + 1)],
         *[f"audio_{i}" for i in range(1, MAX_AUDIOS + 1)],
+        "references",
     )
     FUNCTION = "pick"
     CATEGORY = CATEGORY_MINIMAX
     DESCRIPTION = (
         "Pick up to nine reference pictures, three videos and three audio clips "
         "from folders on this machine, and hand each one out on its own output "
-        "for wiring into MiniMax H3 Reference to Video."
+        "for wiring into MiniMax H3 Reference to Video — and all of them at once "
+        "on 'references', for a chat node writing the prompt."
     )
 
     @classmethod
@@ -352,7 +357,12 @@ class MiniMaxH3ReferencePicker:
         filled = sum(1 for entry in pictures + videos + audios if entry is not None)
         print(f"[comfyllama] MiniMax H3 reference picker: {filled} slot(s) filled")
 
-        return (*pictures, *videos, *soundtracks, *audios)
+        # Everything above in one bundle, for a chat node writing the prompt.
+        names = {name: str(kwargs.get(name) or "") for name in kwargs
+                 if name.startswith(("picture_", "video_", "audio_"))}
+        references = bundle(pictures, videos, soundtracks, audios, names)
+
+        return (*pictures, *videos, *soundtracks, *audios, references)
 
 
 #: The native MiniMax H3 nodes' frame rate, and the grid their length snaps to.

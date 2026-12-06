@@ -231,6 +231,23 @@ Videos are resampled to `video_fps` (24, what H3 expects) and trimmed to
 ComfyUI's own loaders use, rather than a second decoder with its own opinions
 about frame rates and sample formats.
 
+### Letting the LLM see the references too
+
+The picker's last output, **references**, is every switched-on slot on one wire:
+the pictures, each clip as a handful of its frames *and* its soundtrack, and the
+standalone sounds. Wire it into the `references` socket of any chat node — the
+all-in-one **LLM (llama-server)** node included — and the model is shown each
+piece introduced by the label MiniMax H3 will know it by: `<Picture 1>`,
+`<Video 1>`, `<Audio 1>: the soundtrack of <Video 1>`, `<Audio 2>`. Numbered by
+the same rules as the H3 node (soundtracks take their `<Audio n>` before the
+standalone sounds), so a prompt it writes — "the woman from <Picture 2> walks
+down the street in <Video 1>" — means exactly what H3 will read.
+
+How many frames of each clip are sent is the chat node's `video_frames`;
+`use_references` switches the whole bundle off without unwiring it. The model
+needs to take pictures, and audio for the sounds (llama-server with the
+matching `--mmproj`).
+
 ### How long a reference clip is
 
 **Reference Video Duration (MiniMax H3)** takes a picker's `video_N` output and
