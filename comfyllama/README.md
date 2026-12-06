@@ -33,6 +33,7 @@ rebuilding the graph.
 
 | Node | What it does |
 | --- | --- |
+| **LLM (llama-server, all-in-one)** | Everything in one node: address, model (router-friendly), authentication, system prompt, prompt, thinking, pictures, clips and sound, and plain, JSON or JSON-schema output. A `server`, `sampling`, `grammar` or conversation can still be plugged in and wins over the widget it replaces. The node to reach for first. |
 | **Connect to llama-server** | URL, timeout, default model and authentication (bearer token or user/password). Probes the endpoint so a wrong URL fails immediately, while tolerating router front ends. |
 | **Chat (llama-server)** | System prompt, user prompt, a thinking switch and an optional image, via `/v1/chat/completions`. Returns `text`, `thinking` and the updated history. |
 | **Chat with Prompt Presets (llama-server)** | Several system prompts in one node, each with its own model, plus a switch between running one and passing the prompt straight through. Takes an image too. |

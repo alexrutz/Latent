@@ -11,7 +11,8 @@ from .refpicker import MiniMaxH3ReferencePicker, MiniMaxH3VideoDuration
 from .loaders import LlamaCppLoader, LlamaCppUnload, LlamaCppVisionLoader
 from .presets import LlamaServerPresetChat
 from .remote import (LlamaServerChat, LlamaServerComplete, LlamaServerConnect,
-                     LlamaServerInfo, LlamaServerTokenCount, LlamaServerVisionChat)
+                     LlamaServerInfo, LlamaServerLLM, LlamaServerTokenCount,
+                     LlamaServerVisionChat)
 from .utils import (LlamaCppMessage, LlamaCppMessagesToText, LlamaCppPreviewText,
                     LlamaCppPromptTemplate, LlamaCppTokenCount)
 
@@ -29,6 +30,7 @@ NODE_CLASS_MAPPINGS = {
     "LlamaCppPromptTemplate": LlamaCppPromptTemplate,
     "LlamaCppTokenCount": LlamaCppTokenCount,
     "LlamaCppPreviewText": LlamaCppPreviewText,
+    "LlamaServerLLM": LlamaServerLLM,
     "LlamaServerConnect": LlamaServerConnect,
     "LlamaServerChat": LlamaServerChat,
     "LlamaServerVisionChat": LlamaServerVisionChat,
@@ -57,6 +59,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "LlamaCppPromptTemplate": "Prompt Template (llama.cpp)",
     "LlamaCppTokenCount": "Token Count (llama.cpp)",
     "LlamaCppPreviewText": "Preview Text (llama.cpp)",
+    "LlamaServerLLM": "LLM (llama-server, all-in-one)",
     "LlamaServerConnect": "Connect to llama-server",
     "LlamaServerChat": "Chat (llama-server)",
     "LlamaServerVisionChat": "Vision Chat (llama-server)",

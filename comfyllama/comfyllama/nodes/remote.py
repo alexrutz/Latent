@@ -350,3 +350,153 @@ class LlamaServerInfo:
             summary["model_note"] = ("No model pinned; the server picks. Set one "
                                      "on the connect node or per node to choose.")
         return (json.dumps(summary, indent=2), summary["model"], n_ctx)
+
+
+#: What the all-in-one node can be asked to answer with.
+OUTPUT_FORMATS = ["text", "json", "json_schema"]
+
+
+def output_grammar(output: str, schema: str):
+    """The grammar spec for the all-in-one node's ``output`` choice, or None."""
+    if output == "json":
+        return {"type": "json_object"}
+    if output == "json_schema":
+        if not (schema or "").strip():
+            raise ValueError("output is json_schema, but the schema field is empty.")
+        try:
+            return {"type": "json_schema", "schema": json.loads(schema)}
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"The JSON schema is not valid JSON: {exc}") from exc
+    return None
+
+
+class LlamaServerLLM:
+    """Everything one llama-server call needs, in one node.
+
+    The connect node, the chat node, the vision node and the JSON-output node
+    are four boxes and three links for what is, nine times out of ten, one
+    question to one server. This is that question as a single node: where the
+    server is, which model, what to say, what to look at, and what shape the
+    answer should be. The separate nodes are still there for the tenth time —
+    a ``server`` from a connect node, ``sampling``, ``grammar`` or a
+    conversation can all be plugged in, and each wins over the widget it
+    replaces.
+    """
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "base_url": ("STRING", {
+                    "default": "http://127.0.0.1:8080",
+                    "multiline": False,
+                    "tooltip": "Where llama-server (or a router in front of it) "
+                               "listens. A trailing /v1 is accepted and stripped. "
+                               "Ignored when a 'server' is connected.",
+                }),
+                "model": ("STRING", {
+                    "default": "auto",
+                    "multiline": False,
+                    "tooltip": "The model to ask for — how a router or llama-swap "
+                               "chooses. 'auto' takes the first one the server "
+                               "reports. Press 'fetch models' to pick from the list.",
+                }),
+                "system": ("STRING", {
+                    "default": "You are a helpful assistant.",
+                    "multiline": True,
+                    "tooltip": "Leave empty to send no system message.",
+                }),
+                "prompt": ("STRING", {"default": "", "multiline": True,
+                                      "dynamicPrompts": True}),
+                "thinking": thinking_input(),
+                "output": (OUTPUT_FORMATS, {
+                    "default": "text",
+                    "tooltip": "text: a free answer. json: any valid JSON. "
+                               "json_schema: JSON matching the schema below.",
+                }),
+                **generation_inputs(),
+            },
+            "optional": {
+                "schema": ("STRING", {
+                    "default": json.dumps({
+                        "type": "object",
+                        "properties": {"prompt": {"type": "string"}},
+                        "required": ["prompt"],
+                    }, indent=2),
+                    "multiline": True,
+                    "tooltip": "The JSON schema the answer must match, when "
+                               "output is json_schema.",
+                }),
+                "auth": (AUTH_MODES, {
+                    "default": "auto",
+                    "tooltip": "'auto' uses basic when a username is filled in, "
+                               "bearer when only api_key is, nothing otherwise.",
+                }),
+                "api_key": ("STRING", {
+                    "default": "",
+                    "tooltip": "Bearer token. Accepts 'env:NAME' to read it from "
+                               "an environment variable instead of the workflow.",
+                }),
+                "username": ("STRING", {
+                    "default": "",
+                    "tooltip": "HTTP basic auth user. Accepts 'env:NAME'.",
+                }),
+                "password": ("STRING", {
+                    "default": "",
+                    "tooltip": "HTTP basic auth password. Accepts 'env:NAME'.",
+                }),
+                "timeout": ("INT", {
+                    "default": 300, "min": 1, "max": 3600,
+                    "tooltip": "Seconds to wait for the answer.",
+                }),
+                "server": ("LLAMA_SERVER", {
+                    "tooltip": "Optional: a connection from 'Connect to "
+                               "llama-server', shared with other nodes. Replaces "
+                               "base_url and the credentials above.",
+                }),
+                "messages": ("LLAMA_MESSAGES", {
+                    "tooltip": "Prior conversation turns, inserted before the prompt.",
+                }),
+                "sampling": ("LLAMA_SAMPLING",),
+                "grammar": ("LLAMA_GRAMMAR", {
+                    "tooltip": "Optional: a grammar node. Replaces 'output'.",
+                }),
+                **image_inputs(),
+                **media_inputs(),
+            },
+        }
+
+    RETURN_TYPES = ("STRING", "STRING", "LLAMA_MESSAGES")
+    RETURN_NAMES = ("text", "thinking", "messages")
+    FUNCTION = "generate"
+    CATEGORY = CATEGORY_SERVER
+    DESCRIPTION = ("One node for llama-server: connection, model, prompt, pictures, "
+                   "clips and sound, and plain or JSON output.")
+
+    @classmethod
+    def IS_CHANGED(cls, seed=0, **kwargs):
+        return is_changed_for_seed(seed)
+
+    def check_lazy_status(self, **kwargs):
+        return wants_image(kwargs)
+
+    def generate(self, base_url, model, system, prompt, thinking, output, max_tokens,
+                 temperature, top_p, seed, schema="", auth="auto", api_key="",
+                 username="", password="", timeout=300, server=None, messages=None,
+                 sampling=None, grammar=None, use_image=True, image=None,
+                 image_max_size=1024, image_quality=90, **kwargs):
+        connection = server or LlamaServer(base_url, api_key=api_key, username=username,
+                                           password=password, auth=auth,
+                                           timeout=timeout, model=model)
+        # On a shared connection the model widget is this node's own choice.
+        override = model if server is not None else ""
+        content = user_content(prompt, active_image(image, use_image, kwargs),
+                               **active_media(kwargs),
+                               video_frames=kwargs.get("video_frames", 8),
+                               max_size=image_max_size, quality=image_quality)
+        conversation = _messages(system, prompt, messages, content=content)
+        text, thought = _chat(connection, conversation, thinking, max_tokens,
+                              temperature, top_p, seed, sampling,
+                              grammar or output_grammar(output, schema), override)
+        history = conversation + [{"role": "assistant", "content": text}]
+        return (text, thought, history)

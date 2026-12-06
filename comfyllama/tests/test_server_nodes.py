@@ -989,3 +989,79 @@ class TestVisionNode(ServerTestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestAllInOneNode(ServerTestCase):
+    """``LLM (llama-server, all-in-one)``: connection, model and output in one node."""
+
+    def run_node(self, **kwargs):
+        options = dict(base_url=self.stub.url, model="auto", system="Be brief.",
+                       prompt="hi", thinking="auto", output="text", max_tokens=8,
+                       temperature=0.0, top_p=1.0, seed=0, timeout=10)
+        options.update(kwargs)
+        return remote.LlamaServerLLM().generate(**options)
+
+    def test_it_answers_on_its_own(self):
+        text, thinking, history = self.run_node()
+        self.assertEqual(text, "Hello world")
+        self.assertEqual(history[-1], {"role": "assistant", "content": "Hello world"})
+        sent = self.requests_to("/v1/chat/completions")[0]["payload"]
+        self.assertEqual(sent["messages"][0], {"role": "system", "content": "Be brief."})
+
+    def test_auto_takes_the_first_model_and_a_name_is_sent_as_is(self):
+        self.run_node()
+        self.assertEqual(self.requests_to("/v1/chat/completions")[0]["payload"]["model"],
+                         "stub-model")
+        self.stub.state["requests"].clear()
+        self.run_node(model="big-model")
+        self.assertEqual(self.requests_to("/v1/chat/completions")[0]["payload"]["model"],
+                         "big-model")
+
+    def test_json_output_constrains_the_answer(self):
+        self.run_node(output="json")
+        sent = self.requests_to("/v1/chat/completions")[0]["payload"]
+        self.assertEqual(sent["response_format"], {"type": "json_object"})
+
+    def test_a_schema_is_sent_as_one(self):
+        schema = '{"type": "object", "properties": {"prompt": {"type": "string"}}}'
+        self.run_node(output="json_schema", schema=schema)
+        sent = self.requests_to("/v1/chat/completions")[0]["payload"]
+        self.assertEqual(sent["response_format"]["type"], "json_schema")
+        self.assertEqual(sent["response_format"]["json_schema"]["schema"]["properties"],
+                         {"prompt": {"type": "string"}})
+
+    def test_a_broken_schema_says_so(self):
+        with self.assertRaises(ValueError) as ctx:
+            self.run_node(output="json_schema", schema="{not json")
+        self.assertIn("not valid JSON", str(ctx.exception))
+
+    def test_text_output_asks_for_no_format(self):
+        self.run_node()
+        sent = self.requests_to("/v1/chat/completions")[0]["payload"]
+        self.assertNotIn("response_format", sent)
+
+    def test_credentials_on_the_node_are_sent(self):
+        self.run_node(api_key="secret-token")
+        request = self.requests_to("/v1/chat/completions")[0]
+        self.assertEqual(request["authorization"], "Bearer secret-token")
+
+    def test_a_connected_server_replaces_the_address_and_keeps_the_model_choice(self):
+        shared = self.connect(model="stub-model")
+        self.run_node(base_url="http://127.0.0.1:1", server=shared, model="big-model")
+        sent = self.requests_to("/v1/chat/completions")[0]["payload"]
+        self.assertEqual(sent["model"], "big-model")
+
+    def test_a_grammar_node_wins_over_the_output_choice(self):
+        self.run_node(output="json", grammar={"type": "gbnf", "gbnf": 'root ::= "x"'})
+        sent = self.requests_to("/v1/chat/completions")[0]["payload"]
+        self.assertNotIn("response_format", sent)
+        self.assertEqual(sent["grammar"], 'root ::= "x"')
+
+    def test_it_is_registered_and_takes_pictures(self):
+        from comfyllama.nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
+        self.assertIs(NODE_CLASS_MAPPINGS["LlamaServerLLM"], remote.LlamaServerLLM)
+        self.assertIn("all-in-one", NODE_DISPLAY_NAME_MAPPINGS["LlamaServerLLM"])
+        optional = remote.LlamaServerLLM.INPUT_TYPES()["optional"]
+        for name in ("image", "image_2", "video", "audio", "server", "messages",
+                     "sampling", "grammar", "api_key"):
+            self.assertIn(name, optional)

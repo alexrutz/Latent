@@ -222,8 +222,12 @@ function applySamplingSwitches(node) {
 // The button asks the backend route, which makes the same /v1/models request
 // the nodes make when they run.
 const CONNECT_NODE = "LlamaServerConnect";
+// The all-in-one node carries its own address and credentials, and only
+// borrows a connect node's when one is wired to its `server` input.
+const ALL_IN_ONE_NODE = "LlamaServerLLM";
 const MODEL_PICKER_NODES = new Set([
 	CONNECT_NODE,
+	ALL_IN_ONE_NODE,
 	"LlamaServerChat",
 	"LlamaServerVisionChat",
 	"LlamaServerComplete",
@@ -242,6 +246,9 @@ function findConnectNode(node) {
 		return node;
 	}
 	const slot = node.inputs?.findIndex((input) => input.name === "server");
+	if (node.type === ALL_IN_ONE_NODE && (slot === undefined || slot < 0 || node.inputs[slot].link == null)) {
+		return node;
+	}
 	if (slot === undefined || slot < 0) {
 		return null;
 	}
@@ -456,6 +463,7 @@ function applyPresetState(node) {
 // that produces it), and a button that unplugs it in one click when you do
 // want it gone for good.
 const IMAGE_NODES = new Set([
+	"LlamaServerLLM",
 	"LlamaCppChat",
 	"LlamaCppVisionChat",
 	"LlamaServerChat",

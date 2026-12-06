@@ -143,6 +143,31 @@ describe('the model, for a router', () => {
   });
 });
 
+describe('the all-in-one node', () => {
+  it('gets the address, the credentials and the model, like the connect node', () => {
+    const graph: ApiWorkflow = {
+      '1': {
+        class_type: 'LlamaServerLLM',
+        inputs: { base_url: 'http://old:8080', model: 'auto', prompt: 'hi', system: '' },
+      },
+    };
+    const next = applyModelServer(graph, {
+      url: 'https://box.example',
+      authMode: 'bearer',
+      username: null,
+      secret: 'token',
+      model: 'qwen3-8b',
+    });
+    expect(next['1']!.inputs).toMatchObject({
+      base_url: 'https://box.example',
+      auth: 'bearer',
+      api_key: 'token',
+      model: 'qwen3-8b',
+      prompt: 'hi',
+    });
+  });
+});
+
 describe('isLlamaServerField', () => {
   const field = (over: Partial<ParamField>): ParamField => ({
     id: '1.base_url',
