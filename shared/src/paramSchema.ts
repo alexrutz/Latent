@@ -22,6 +22,7 @@ import {
 import type {
   ControlKind,
   FieldOverrides,
+  FormSection,
   ParamField,
   ParamGroup,
   ParamRole,
@@ -1156,6 +1157,7 @@ function labelDuplicates(fields: ParamField[]): void {
  * ComfyUI server's model lists change, say) without losing hand-tuned labels.
  */
 export function applyOverrides(schema: ParamSchema, overrides: FieldOverrides = {}): ParamSchema {
+  const sectionNamed = sectionsByTitle(schema.fields, overrides);
   const fields = schema.fields.map((field) => {
     // A Bypass switch is set from the workflow view and never shown on the
     // form, whatever an older form editor once stored for it.
@@ -1171,6 +1173,7 @@ export function applyOverrides(schema: ParamSchema, overrides: FieldOverrides = 
       ...(o.inputMode !== undefined ? { inputMode: o.inputMode } : {}),
       ...(o.points !== undefined ? { points: o.points } : {}),
       ...(o.width !== undefined ? { width: o.width } : {}),
+      ...(o.section !== undefined ? { section: sectionNamed.get(o.section.trim()) } : {}),
     };
   });
 
@@ -1191,6 +1194,34 @@ export function applyOverrides(schema: ParamSchema, overrides: FieldOverrides = 
       audio: schema.capabilities?.audio === true,
     },
   };
+}
+
+/**
+ * The sections a form editor's overrides can name, by title.
+ *
+ * A title the canvas already has means that group — so moving a dial "to
+ * Prompts" puts it beside the prompts, colour and all. A title it does not
+ * have is a section made up in Latent, placed after the canvas's own in the
+ * order the overrides first name them. The empty title maps to no section.
+ */
+function sectionsByTitle(
+  fields: ParamField[],
+  overrides: FieldOverrides,
+): Map<string, FormSection | undefined> {
+  const named = new Map<string, FormSection | undefined>([['', undefined]]);
+  let last = -1;
+  for (const field of fields) {
+    if (!field.section) continue;
+    if (!named.has(field.section.title)) named.set(field.section.title, field.section);
+    last = Math.max(last, field.section.order);
+  }
+  for (const override of Object.values(overrides)) {
+    const title = override?.section?.trim();
+    if (title === undefined || named.has(title)) continue;
+    last += 1;
+    named.set(title, { id: `own-${title.toLowerCase().replace(/\s+/g, '-')}`, title, order: last });
+  }
+  return named;
 }
 
 /** Every field's default, i.e. the values the workflow was exported with. */

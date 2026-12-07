@@ -5,6 +5,7 @@ export * from './loraTags.js';
 export * from './promptFragments.js';
 export * from './paramSummary.js';
 export * from './formRuns.js';
+export * from './formEditor.js';
 export * from './imageOff.js';
 export * from './bypass.js';
 export * from './workflowSteps.js';

@@ -202,6 +202,12 @@ export interface FieldOverride {
   inputMode?: NumericInputMode;
   points?: FieldPoints;
   width?: FieldWidth;
+  /**
+   * The section the field is listed under, by title: one of the workflow's
+   * ComfyUI groups, or a new one made up in the form editor. An empty string
+   * takes it out of every section.
+   */
+  section?: string;
 }
 
 export type FieldOverrides = Record<string, FieldOverride>;

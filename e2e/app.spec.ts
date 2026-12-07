@@ -9696,4 +9696,71 @@ test.describe('a form arranged in ComfyUI', () => {
       .click();
     await expect(fold).toHaveAttribute('aria-expanded', 'true');
   });
+
+  /**
+   * The big-workflow editor: find a dial, see which node and group it is in,
+   * and move several at once.
+   */
+  test('finds dials, lists them by group or node, and moves several at once', async ({ page }) => {
+    await withApi((ctx) =>
+      ctx.post('/api/workflows', { data: { name: 'Grouped canvas', graph: groupedCanvasUi } }),
+    );
+    await open(page, '/settings?in=workflows');
+    await page
+      .getByRole('button', { name: /Edit form/ })
+      .first()
+      .click();
+    const sheet = page.getByRole('dialog', { name: 'Grouped canvas' });
+    const row = (id: string) => sheet.locator(`[data-field="${id}"]`);
+    const groups = sheet.getByTestId('editor-group');
+
+    // Where they show up, App Mode dials marked with their place.
+    await expect(groups.first()).toHaveAttribute('aria-label', 'On the main screen');
+    await expect(row('5.cfg').getByText('App 1')).toBeVisible();
+    await expect(row('2.text').getByTestId('row-section')).toHaveText('Prompts');
+
+    // Search by node and input; dragging waits until the search is cleared.
+    await sheet.getByLabel('Find a dial').fill('ksampler steps');
+    await expect(sheet.locator('[data-field]')).toHaveCount(1);
+    await expect(row('5.steps').getByRole('button', { name: /Reorder/ })).toHaveCount(0);
+    await sheet.getByLabel('Find a dial').fill('');
+
+    // By ComfyUI group, then by node.
+    await sheet.getByRole('button', { name: 'Groups', exact: true }).click();
+    const titles = await groups.evaluateAll((all) =>
+      all.map((one) => one.getAttribute('aria-label')),
+    );
+    expect(titles).toEqual(['Models', 'Size', 'Prompts', 'Negative', 'In no group']);
+    await sheet.getByRole('button', { name: 'Nodes', exact: true }).click();
+    await expect(sheet.getByRole('region', { name: 'KSampler' })).toContainText('KSampler · #5');
+
+    // Select the whole Size group and give it a group of its own on Main.
+    await sheet.getByRole('button', { name: 'Groups', exact: true }).click();
+    await sheet.getByRole('button', { name: 'Select', exact: true }).click();
+    await sheet.getByLabel('Select all in Size').check();
+    await expect(sheet.getByTestId('selected-count')).toHaveText('3 selected');
+    await sheet.getByRole('button', { name: 'To main' }).click();
+    await sheet.getByLabel('Move to group').selectOption({ label: 'New group…' });
+    await sheet.getByLabel('New group name').fill('Canvas size');
+    await sheet.getByRole('button', { name: 'Move', exact: true }).click();
+    await expect(sheet.getByRole('region', { name: 'Canvas size' })).toBeVisible();
+    await expect(sheet.getByRole('region', { name: 'Size', exact: true })).toHaveCount(0);
+
+    // Only what changed, then back as the workflow had it.
+    await sheet.getByRole('button', { name: /^Changed/ }).click();
+    await expect(sheet.locator('[data-field]')).toHaveCount(3);
+    await page.screenshot({ path: 'test-results/form-editor-big.png' });
+    await sheet.getByRole('button', { name: 'All shown' }).click();
+    await sheet.getByRole('button', { name: 'Reset' }).click();
+    await expect(sheet.getByText('No dial matches.')).toBeVisible();
+
+    // And it reached the form itself.
+    const saved = await withApi(async (ctx) => {
+      const list = (await (await ctx.get('/api/workflows')).json()) as { id: string }[];
+      return (await (await ctx.get(`/api/workflows/${list[0]!.id}`)).json()) as {
+        overrides: Record<string, unknown>;
+      };
+    });
+    expect(saved.overrides['4.width']).toBeUndefined();
+  });
 });

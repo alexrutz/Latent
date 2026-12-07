@@ -10,15 +10,23 @@ import {
   fieldPoints,
   clearOwnOrder,
   hasOwnOrder,
+  filterFields,
   isBypassField,
+  isChanged,
   isSizeable,
   fieldPointValues,
+  outline,
+  patchMany,
+  resetMany,
+  sectionTitles,
   SAMPLING_GROUPS,
   SAMPLING_PARAMS,
   usesPointLine,
 } from '@latent/shared';
 import type {
   ChatSampling,
+  EditorFilter,
+  EditorView,
   LivePreviewMethod,
   ChatSettings,
   SamplingKey,
@@ -1472,6 +1480,54 @@ function FormEditorSheet({ workflowId, onClose }: { workflowId: string; onClose:
   const patch = (fieldId: string, change: Partial<FieldOverrides[string]>) =>
     write({ ...overrides, [fieldId]: { ...overrides[fieldId], ...change } });
 
+  /*
+   * Finding and selecting, for a workflow with more dials than fit on a
+   * screen. None of it is saved: it is how this sheet is being looked at
+   * right now, not part of the form.
+   */
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<EditorFilter>('all');
+  const [view, setView] = useState<EditorView>('screen');
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  /** `null` until somebody chooses: full rows for a small form, short ones for a big one. */
+  const [details, setDetails] = useState<boolean | null>(null);
+
+  // Bypass switches are set on the workflow view, never placed here.
+  const editable = useMemo(
+    () => (detail?.schema.fields ?? []).filter((field) => !isBypassField(field)),
+    [detail],
+  );
+  const shown = filterFields(editable, overrides, { query, filter });
+  const groups = outline(shown, view);
+  const compact = !(details ?? editable.length <= COMPACT_FROM);
+  /*
+   * Rows can only be dragged where the order is the one on the phone and
+   * none of it is filtered out. A drag in a list missing half its rows would
+   * renumber the hidden ones too.
+   */
+  const sortable = view === 'screen' && filter === 'all' && !query.trim();
+  const counts = {
+    all: editable.length,
+    changed: editable.filter((field) => isChanged(overrides[field.id])).length,
+    hidden: editable.filter((field) => field.hidden).length,
+    app: editable.filter((field) => field.pinned !== undefined).length,
+  };
+
+  const toggleSelected = (ids: string[], on: boolean) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  const stopSelecting = () => {
+    setSelecting(false);
+    setSelected(new Set());
+  };
+
   /**
    * Commit a whole group's order in one write.
    *
@@ -1540,40 +1596,120 @@ function FormEditorSheet({ workflowId, onClose }: { workflowId: string; onClose:
 
             <LayoutBar workflowId={workflowId} detail={detail} />
 
-            {(['main', 'advanced'] as const).map((group) => {
-              // Bypass switches are set on the workflow view, never placed here.
-              const fields = detail.schema.fields.filter(
-                (field) => field.group === group && !isBypassField(field),
+            <EditorToolbar
+              query={query}
+              onQuery={setQuery}
+              filter={filter}
+              onFilter={setFilter}
+              counts={counts}
+              view={view}
+              onView={setView}
+              selecting={selecting}
+              onSelecting={(on) => (on ? setSelecting(true) : stopSelecting())}
+              compact={compact}
+              onCompact={(on) => setDetails(!on)}
+              shown={shown.length}
+            />
+
+            {groups.length === 0 && (
+              <p className="rounded-xl border border-dashed border-line px-3 py-6 text-center text-xs text-muted">
+                No dial matches.
+              </p>
+            )}
+
+            {groups.map((group) => {
+              const all = group.fields.every((field) => selected.has(field.id));
+              const row = (field: ParamField, handle?: DragHandleProps, dragging = false) => (
+                <FieldEditorRow
+                  field={field}
+                  handle={handle}
+                  dragging={dragging}
+                  compact={compact}
+                  changed={isChanged(overrides[field.id])}
+                  showSection={view !== 'sections'}
+                  selecting={selecting}
+                  selected={selected.has(field.id)}
+                  onSelect={(on) => toggleSelected([field.id], on)}
+                  onRename={(label) => patch(field.id, { label })}
+                  onToggleHidden={() => patch(field.id, { hidden: !field.hidden })}
+                  onMove={() =>
+                    patch(field.id, { group: field.group === 'main' ? 'advanced' : 'main' })
+                  }
+                  onPatch={(change) => patch(field.id, change)}
+                />
               );
-              if (fields.length === 0) return null;
               return (
-                <div key={group} className="space-y-2">
-                  <h3 className="text-xs font-medium tracking-wide text-muted uppercase">
-                    {group === 'main' ? 'On the main screen' : 'Under Advanced'}
-                  </h3>
-                  <SortableList
-                    items={fields}
-                    idOf={(field) => field.id}
-                    onReorder={reorder}
-                    className="space-y-2"
+                <section
+                  key={group.key}
+                  aria-label={group.title}
+                  data-testid="editor-group"
+                  className="space-y-2"
+                >
+                  <div
+                    className={cn('flex items-center gap-2', group.color && 'border-l-4 pl-2')}
+                    style={group.color ? { borderColor: group.color } : undefined}
                   >
-                    {(field, handle, dragging) => (
-                      <FieldEditorRow
-                        field={field}
-                        handle={handle}
-                        dragging={dragging}
-                        onRename={(label) => patch(field.id, { label })}
-                        onToggleHidden={() => patch(field.id, { hidden: !field.hidden })}
-                        onMove={() =>
-                          patch(field.id, { group: field.group === 'main' ? 'advanced' : 'main' })
+                    {selecting && (
+                      <input
+                        type="checkbox"
+                        checked={all}
+                        onChange={() =>
+                          toggleSelected(
+                            group.fields.map((field) => field.id),
+                            !all,
+                          )
                         }
-                        onPatch={(change) => patch(field.id, change)}
+                        aria-label={`Select all in ${group.title}`}
+                        className="size-4 shrink-0 accent-accent"
                       />
                     )}
-                  </SortableList>
-                </div>
+                    <h3 className="min-w-0 flex-1 truncate text-xs font-medium tracking-wide text-muted uppercase">
+                      {group.title}
+                      {group.hint && (
+                        <span className="ml-2 font-normal tracking-normal normal-case">
+                          {group.hint}
+                        </span>
+                      )}
+                    </h3>
+                    <span className="shrink-0 text-[11px] text-muted tabular-nums">
+                      {group.fields.length}
+                    </span>
+                  </div>
+                  {sortable ? (
+                    <SortableList
+                      items={group.fields}
+                      idOf={(field) => field.id}
+                      onReorder={reorder}
+                      className="space-y-2"
+                    >
+                      {(field, handle, dragging) => row(field, handle, dragging)}
+                    </SortableList>
+                  ) : (
+                    <ul className="space-y-2">
+                      {group.fields.map((field) => (
+                        <li key={field.id}>{row(field)}</li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
               );
             })}
+
+            {selecting && (
+              <BulkBar
+                count={selected.size}
+                sections={sectionTitles(editable)}
+                onSelectShown={() =>
+                  toggleSelected(
+                    shown.map((field) => field.id),
+                    true,
+                  )
+                }
+                onClear={() => setSelected(new Set())}
+                onPatch={(change) => write(patchMany(overrides, selected, change))}
+                onReset={() => write(resetMany(overrides, selected))}
+              />
+            )}
           </div>
 
           {/* Only where it fits: on a phone this would be a picture of the
@@ -1590,24 +1726,304 @@ function FormEditorSheet({ workflowId, onClose }: { workflowId: string; onClose:
   );
 }
 
+/**
+ * A form with more dials than this opens with short rows.
+ *
+ * Below it, every row shows its width and editing controls, as it always
+ * did. Above it, eighty rows of full controls are a scroll nobody finishes,
+ * so each row folds them behind a button until somebody asks.
+ */
+const COMPACT_FROM = 24;
+
+const FILTERS: [EditorFilter, string][] = [
+  ['all', 'All'],
+  ['changed', 'Changed'],
+  ['hidden', 'Hidden'],
+  ['app', 'App Mode'],
+];
+
+const VIEWS: [EditorView, string][] = [
+  ['screen', 'Screen'],
+  ['sections', 'Groups'],
+  ['nodes', 'Nodes'],
+];
+
+/** Find, filter and choose how the form editor lists a big workflow's dials. */
+function EditorToolbar({
+  query,
+  onQuery,
+  filter,
+  onFilter,
+  counts,
+  view,
+  onView,
+  selecting,
+  onSelecting,
+  compact,
+  onCompact,
+  shown,
+}: {
+  query: string;
+  onQuery: (query: string) => void;
+  filter: EditorFilter;
+  onFilter: (filter: EditorFilter) => void;
+  counts: Record<EditorFilter, number>;
+  view: EditorView;
+  onView: (view: EditorView) => void;
+  selecting: boolean;
+  onSelecting: (on: boolean) => void;
+  compact: boolean;
+  onCompact: (on: boolean) => void;
+  shown: number;
+}) {
+  const chip = (active: boolean) =>
+    cn(
+      'h-7 shrink-0 rounded-md px-2.5 text-[11px] whitespace-nowrap',
+      active ? 'bg-accent text-white' : 'bg-surface-2 text-muted',
+    );
+  return (
+    /*
+     * Pinned to the top of the sheet: with eighty dials, the search box is
+     * what gets used, and scrolling back up to it every time is the problem
+     * it is there to solve.
+     */
+    <div className="sticky top-0 z-10 -mx-1 space-y-2 bg-surface px-1 pt-1 pb-2">
+      <input
+        type="search"
+        value={query}
+        onChange={(event) => onQuery(event.target.value)}
+        placeholder="Find a dial: name, node or #id"
+        aria-label="Find a dial"
+        className="w-full rounded-lg bg-surface-2 px-3 py-2 text-sm focus:outline-none"
+      />
+      <div className="flex items-center gap-1 overflow-x-auto" role="group" aria-label="Show">
+        {FILTERS.filter(([key]) => key === 'all' || counts[key] > 0 || filter === key).map(
+          ([key, text]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={filter === key}
+              onClick={() => onFilter(key)}
+              className={chip(filter === key)}
+            >
+              {text} <span className="tabular-nums opacity-70">{counts[key]}</span>
+            </button>
+          ),
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-1">
+        <div className="flex gap-1" role="group" aria-label="List by">
+          {VIEWS.map(([key, text]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={view === key}
+              onClick={() => onView(key)}
+              className={chip(view === key)}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+        <span className="flex-1" />
+        <button
+          type="button"
+          aria-pressed={compact}
+          onClick={() => onCompact(!compact)}
+          className={chip(compact)}
+        >
+          Short rows
+        </button>
+        <button
+          type="button"
+          aria-pressed={selecting}
+          onClick={() => onSelecting(!selecting)}
+          className={chip(selecting)}
+        >
+          Select
+        </button>
+      </div>
+      {(shown !== counts.all || view !== 'screen') && (
+        <p className="text-[11px] text-muted">
+          {shown} of {counts.all} dials.
+          {view === 'screen' ? ' Clear the search to drag.' : ' Switch to Screen to drag.'}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** What to do with every selected dial at once. */
+function BulkBar({
+  count,
+  sections,
+  onSelectShown,
+  onClear,
+  onPatch,
+  onReset,
+}: {
+  count: number;
+  sections: string[];
+  onSelectShown: () => void;
+  onClear: () => void;
+  onPatch: (change: FieldOverride) => void;
+  onReset: () => void;
+}) {
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState('');
+  const none = count === 0;
+  const action = 'h-8 shrink-0 rounded-md bg-surface-2 px-2.5 text-xs disabled:opacity-40';
+
+  const toSection = (value: string) => {
+    if (value === NEW_SECTION) {
+      setNaming(true);
+      return;
+    }
+    onPatch({ section: value === NO_SECTION ? '' : value });
+  };
+
+  return (
+    <div
+      role="toolbar"
+      aria-label="Selected dials"
+      className="sticky bottom-0 z-10 -mx-1 space-y-2 rounded-xl border border-line bg-surface p-2 shadow-lg"
+    >
+      <div className="flex items-center gap-2">
+        <span className="flex-1 text-xs font-medium" data-testid="selected-count">
+          {count} selected
+        </span>
+        <button type="button" className={action} onClick={onSelectShown}>
+          All shown
+        </button>
+        <button type="button" className={action} onClick={onClear} disabled={none}>
+          None
+        </button>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        <button
+          type="button"
+          className={action}
+          disabled={none}
+          onClick={() => onPatch({ group: 'main' })}
+        >
+          To main
+        </button>
+        <button
+          type="button"
+          className={action}
+          disabled={none}
+          onClick={() => onPatch({ group: 'advanced' })}
+        >
+          To Advanced
+        </button>
+        <button
+          type="button"
+          className={action}
+          disabled={none}
+          onClick={() => onPatch({ hidden: true })}
+        >
+          Hide
+        </button>
+        <button
+          type="button"
+          className={action}
+          disabled={none}
+          onClick={() => onPatch({ hidden: false })}
+        >
+          Show
+        </button>
+        <select
+          aria-label="Move to group"
+          className={cn(action, 'max-w-[10rem]')}
+          disabled={none}
+          value=""
+          onChange={(event) => toSection(event.target.value)}
+        >
+          <option value="" disabled>
+            To group…
+          </option>
+          {sections.map((title) => (
+            <option key={title} value={title}>
+              {title}
+            </option>
+          ))}
+          <option value={NO_SECTION}>No group</option>
+          <option value={NEW_SECTION}>New group…</option>
+        </select>
+        <button type="button" className={action} disabled={none} onClick={onReset}>
+          Reset
+        </button>
+      </div>
+      {naming && (
+        <form
+          className="flex gap-1"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!name.trim()) return;
+            onPatch({ section: name.trim() });
+            setName('');
+            setNaming(false);
+          }}
+        >
+          <input
+            autoFocus
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Name of the new group"
+            aria-label="New group name"
+            className="min-w-0 flex-1 rounded-md bg-surface-2 px-2 text-xs focus:outline-none"
+          />
+          <button type="submit" className={action} disabled={none || !name.trim()}>
+            Move
+          </button>
+          <button type="button" className={action} onClick={() => setNaming(false)}>
+            Cancel
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/* Out-of-band values for the group picker: no title can contain a NUL. */
+const NO_SECTION = '\u0000none';
+const NEW_SECTION = '\u0000new';
+
 function FieldEditorRow({
   field,
   handle,
-  dragging,
+  dragging = false,
+  compact = false,
+  changed = false,
+  showSection = true,
+  selecting = false,
+  selected = false,
+  onSelect,
   onRename,
   onToggleHidden,
   onMove,
   onPatch,
 }: {
   field: ParamField;
-  handle: DragHandleProps;
-  dragging: boolean;
+  /** Absent where the list cannot be reordered: filtered, or not in screen order. */
+  handle?: DragHandleProps;
+  dragging?: boolean;
+  /** Width and editing folded away behind a button, so eighty rows fit. */
+  compact?: boolean;
+  /** The form editor has changed something about it. */
+  changed?: boolean;
+  showSection?: boolean;
+  selecting?: boolean;
+  selected?: boolean;
+  onSelect?: (on: boolean) => void;
   onRename: (label: string) => void;
   onToggleHidden: () => void;
   onMove: () => void;
   onPatch: (patch: FieldOverride) => void;
 }) {
   const [label, setLabel] = useState(field.label);
+  const [open, setOpen] = useState(false);
+  const expanded = !compact || open;
 
   const numeric = field.control === 'int' || field.control === 'float';
   const sizeable = isSizeable(field);
@@ -1631,21 +2047,40 @@ function FieldEditorRow({
   return (
     <div
       data-field={field.id}
+      data-selected={selecting ? selected : undefined}
       className={cn(
-        'rounded-xl border p-3',
+        'rounded-xl border',
+        compact ? 'p-2' : 'p-3',
         dragging ? 'border-accent bg-surface shadow-lg' : 'border-line',
+        selecting && selected && 'border-accent bg-accent/15',
         field.hidden && 'opacity-50',
       )}
     >
       <div className="flex items-center gap-2">
-        <span
-          {...handle}
-          role="button"
-          aria-label={`Reorder ${field.label}`}
-          className="grid size-9 shrink-0 cursor-grab place-items-center rounded-lg bg-surface-2 text-muted"
-        >
-          ⠿
-        </span>
+        {selecting ? (
+          /*
+           * The whole square is the target, not a 16px box inside it: ticking
+           * forty rows one after another is exactly when a near miss costs.
+           */
+          <label className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg bg-surface-2">
+            <input
+              type="checkbox"
+              checked={selected}
+              onChange={(event) => onSelect?.(event.target.checked)}
+              aria-label={`Select ${field.label}`}
+              className="size-4 accent-accent"
+            />
+          </label>
+        ) : handle ? (
+          <span
+            {...handle}
+            role="button"
+            aria-label={`Reorder ${field.label}`}
+            className="grid size-9 shrink-0 cursor-grab place-items-center rounded-lg bg-surface-2 text-muted"
+          >
+            ⠿
+          </span>
+        ) : null}
         <input
           value={label}
           onChange={(event) => setLabel(event.target.value)}
@@ -1655,8 +2090,35 @@ function FieldEditorRow({
         <Toggle checked={!field.hidden} onChange={onToggleHidden} label={`Show ${field.label}`} />
       </div>
       <div className="mt-1.5 flex items-center justify-between gap-2">
-        <p className="min-w-0 flex-1 truncate text-[11px] text-muted">
-          {field.nodeTitle} · {field.inputName} · {field.control}
+        <p className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-muted">
+          {/* What the canvas said about it, so a dial can be traced back there. */}
+          {field.pinned !== undefined && (
+            <span
+              title="Chosen in ComfyUI's App Mode"
+              className="shrink-0 rounded bg-accent/20 px-1 text-[10px] text-accent"
+            >
+              App {field.pinned + 1}
+            </span>
+          )}
+          {showSection && field.section && (
+            <span
+              data-testid="row-section"
+              className="max-w-[8rem] shrink-0 truncate rounded border-l-2 bg-surface-2 px-1 text-[10px]"
+              style={{ borderColor: field.section.color ?? 'transparent' }}
+            >
+              {field.section.title}
+            </span>
+          )}
+          {changed && (
+            <span
+              title="Changed in this editor"
+              aria-label="Changed"
+              className="size-1.5 shrink-0 rounded-full bg-accent"
+            />
+          )}
+          <span className="min-w-0 truncate">
+            {field.nodeTitle} · {field.inputName} · {field.control}
+          </span>
         </p>
         <button
           type="button"
@@ -1665,6 +2127,17 @@ function FieldEditorRow({
         >
           {field.group === 'main' ? '→ Advanced' : '→ Main'}
         </button>
+        {compact && (sizeable || numeric) && (
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={`${field.label} details`}
+            onClick={() => setOpen(!open)}
+            className="shrink-0 rounded-md bg-surface-2 px-2 py-1 text-[11px] text-muted"
+          >
+            {open ? '▴' : '▾'}
+          </button>
+        )}
       </div>
 
       {/*
@@ -1673,7 +2146,7 @@ function FieldEditorRow({
         read better side by side. Offered only where it means something: a prompt
         box or an image picker has never been anything but a full row.
       */}
-      {sizeable && (
+      {expanded && sizeable && (
         <div className="mt-1.5 flex items-center justify-between gap-2">
           <span className="text-[11px] text-muted">Width</span>
           <div className="flex gap-1">
@@ -1710,7 +2183,7 @@ function FieldEditorRow({
         between the same handful of numbers, a row of points is one tap instead
         of three and a keyboard.
       */}
-      {numeric && (
+      {expanded && numeric && (
         <div className="mt-2 space-y-1.5 border-t border-line pt-2">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] text-muted">Editing</span>
