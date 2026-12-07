@@ -91,8 +91,23 @@ export class WorkflowScanner {
     for (const absolute of files) {
       const relativePath = relative(directory, absolute).split(sep).join('/');
 
-      if (this.store.findWorkflowBySourcePath(absolute)) {
-        result.skipped += 1;
+      /*
+       * Already imported: read again, and keep what was decided about it here.
+       *
+       * The file is where the workflow is edited, so a change made in ComfyUI
+       * — a node added, a group drawn, dials chosen in App Mode — has to reach
+       * the copy here, and skipping files already seen meant it never did. The
+       * graph and the form derived from it are replaced; the form editor's
+       * arrangement, the layouts, the last values, the name and whether it is
+       * shown are not. Unchanged, it is left exactly as it was.
+       */
+      const existing = this.store.findWorkflowBySourcePath(absolute);
+      if (existing) {
+        const refreshed = haveObjectInfo
+          ? await this.refresh(existing.id, absolute, objectInfo)
+          : false;
+        if (refreshed) result.refreshed = (result.refreshed ?? 0) + 1;
+        else result.skipped += 1;
         continue;
       }
 
@@ -161,6 +176,34 @@ export class WorkflowScanner {
     }
     return result;
   }
+
+  /**
+   * Read an imported workflow's file again. True when something changed.
+   *
+   * A file that no longer parses, or no longer converts, leaves the copy here
+   * as it was: the last good version is better than none, and the next scan
+   * tries again.
+   */
+  private async refresh(id: string, absolute: string, objectInfo: ObjectInfo): Promise<boolean> {
+    const stored = this.store.getWorkflow(id);
+    if (!stored) return false;
+    try {
+      const parsed: unknown = JSON.parse(await readFile(absolute, 'utf8'));
+      const graph = isUiWorkflow(parsed)
+        ? uiToApiWorkflow(parsed, objectInfo)
+        : assertApiWorkflow(parsed);
+      if (sameGraph(graph, stored.graph)) return false;
+      this.store.updateWorkflow(id, { graph, schema: buildParamSchema(graph, objectInfo) });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+/** Graphs compared as stored, so a re-read that changes nothing writes nothing. */
+function sameGraph(a: ApiWorkflow, b: ApiWorkflow): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 /**
@@ -189,7 +232,8 @@ export function stripPrefix(name: string, prefix: string): string {
 }
 
 function describe(error: unknown): string {
-  if (error instanceof UiWorkflowError || error instanceof WorkflowFormatError) return error.message;
+  if (error instanceof UiWorkflowError || error instanceof WorkflowFormatError)
+    return error.message;
   if (error instanceof SyntaxError) return 'Not valid JSON';
   return error instanceof Error ? error.message : 'Could not read that file';
 }

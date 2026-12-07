@@ -1143,3 +1143,106 @@ export const subgraphSwitchesUi = {
     { id: 32, type: 'AUSBOSS_NODES_Callout', widgets_values: ['Write your prompt above.'] },
   ],
 };
+
+export const GROUPED_CANVAS_ROOT = '6b5f0c1e-0000-4000-8000-000000000001';
+
+/**
+ * A canvas organised in ComfyUI: groups drawn around nodes — two side by side
+ * at the top, one below with a smaller one inside it — and three dials chosen
+ * in App Mode, the second by its widget id. See `formSections.test.ts`.
+ */
+export const groupedCanvasUi = {
+  id: GROUPED_CANVAS_ROOT,
+  nodes: [
+    {
+      id: 1,
+      type: 'CheckpointLoaderSimple',
+      pos: [0, 0],
+      size: [300, 100],
+      widgets_values: ['v1-5-pruned-emaonly.safetensors'],
+    },
+    {
+      id: 2,
+      type: 'CLIPTextEncode',
+      pos: [0, 420],
+      size: [300, 150],
+      inputs: [{ name: 'clip', type: 'CLIP', link: 1 }],
+      widgets_values: ['a lighthouse'],
+    },
+    {
+      id: 3,
+      type: 'CLIPTextEncode',
+      pos: [0, 600],
+      size: [300, 150],
+      inputs: [{ name: 'clip', type: 'CLIP', link: 2 }],
+      widgets_values: ['blurry'],
+    },
+    {
+      id: 4,
+      type: 'EmptyLatentImage',
+      pos: [700, 30],
+      size: [300, 100],
+      widgets_values: [512, 768, 1],
+    },
+    {
+      id: 5,
+      type: 'KSampler',
+      pos: [700, 420],
+      size: [300, 260],
+      inputs: [
+        { name: 'model', type: 'MODEL', link: 3 },
+        { name: 'positive', type: 'CONDITIONING', link: 4 },
+        { name: 'negative', type: 'CONDITIONING', link: 5 },
+        { name: 'latent_image', type: 'LATENT', link: 6 },
+      ],
+      widgets_values: [7, 'randomize', 20, 8, 'euler', 'normal', 1],
+    },
+    {
+      id: 6,
+      type: 'VAEDecode',
+      pos: [1100, 420],
+      size: [200, 50],
+      inputs: [
+        { name: 'samples', type: 'LATENT', link: 7 },
+        { name: 'vae', type: 'VAE', link: 8 },
+      ],
+    },
+    {
+      id: 7,
+      type: 'SaveImage',
+      pos: [1400, 420],
+      size: [300, 300],
+      inputs: [{ name: 'images', type: 'IMAGE', link: 9 }],
+      widgets_values: ['ComfyUI'],
+    },
+  ],
+  links: [
+    [1, 1, 1, 2, 0, 'CLIP'],
+    [2, 1, 1, 3, 0, 'CLIP'],
+    [3, 1, 0, 5, 0, 'MODEL'],
+    [4, 2, 0, 5, 1, 'CONDITIONING'],
+    [5, 3, 0, 5, 2, 'CONDITIONING'],
+    [6, 4, 0, 5, 3, 'LATENT'],
+    [7, 5, 0, 6, 0, 'LATENT'],
+    [8, 1, 2, 6, 1, 'VAE'],
+    [9, 6, 0, 7, 0, 'IMAGE'],
+  ],
+  groups: [
+    // Drawn last but highest on the right of the top row: read second.
+    { id: 3, title: 'Size', bounding: [680, -40, 360, 220], color: '#335' },
+    { id: 1, title: 'Models', bounding: [-20, -40, 360, 200], color: '#353' },
+    { id: 2, title: 'Prompts', bounding: [-20, 380, 360, 420] },
+    // A box inside "Prompts" around the negative only: the smaller wins.
+    { id: 4, title: 'Negative', bounding: [-10, 580, 340, 200] },
+  ],
+  extra: {
+    linearData: {
+      inputs: [
+        [5, 'cfg'],
+        [`${GROUPED_CANVAS_ROOT}:4:width`, 'width'],
+        ['5', 'steps', { height: 40 }],
+      ],
+      outputs: [7],
+    },
+  },
+};

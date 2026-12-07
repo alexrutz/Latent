@@ -668,6 +668,12 @@ export interface WorkflowScanResult {
   directory: string;
   imported: number;
   skipped: number;
+  /**
+   * Already here, and read again because the file had changed — or because
+   * it was imported before Latent kept a canvas's groups and App Mode dials.
+   * The form editor's arrangement, the layouts and the last values are kept.
+   */
+  refreshed?: number;
   failed: { path: string; reason: string }[];
 }
 

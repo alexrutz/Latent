@@ -1662,6 +1662,7 @@ export class Store {
     id: string,
     patch: {
       name?: string;
+      graph?: ApiWorkflow;
       schema?: ParamSchema;
       overrides?: FieldOverrides;
       lastValues?: ParamValues;
@@ -1670,6 +1671,10 @@ export class Store {
     const sets: string[] = [];
     const params: unknown[] = [];
 
+    if (patch.graph !== undefined) {
+      sets.push('graph_json = ?');
+      params.push(JSON.stringify(patch.graph));
+    }
     if (patch.name !== undefined) {
       sets.push('name = ?');
       params.push(patch.name);

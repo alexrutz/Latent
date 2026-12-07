@@ -53,6 +53,19 @@ interface UiNode {
   inputs?: UiInput[];
   widgets_values?: unknown;
   properties?: Record<string, unknown>;
+  /** Top-left on the canvas, `[x, y]` — or `{0: x, 1: y}` in older files. */
+  pos?: unknown;
+  /** Width and height on the canvas, in the same two shapes. */
+  size?: unknown;
+}
+
+/** A group: the titled, coloured box drawn around nodes on the canvas. */
+interface UiGroup {
+  id?: number;
+  title?: string;
+  /** `[x, y, width, height]`. */
+  bounding?: number[];
+  color?: string;
 }
 
 /**
@@ -72,7 +85,12 @@ interface UiSubgraph {
 export interface UiWorkflow {
   nodes: UiNode[];
   links?: (UiLink | number[])[];
+  groups?: UiGroup[];
   definitions?: { subgraphs?: UiSubgraph[] };
+  /** `linearData` is ComfyUI's App Mode: see `pinAppInputs`. */
+  extra?: { linearData?: { inputs?: unknown[] } } & Record<string, unknown>;
+  /** The root graph's id, which App Mode's widget ids begin with. */
+  id?: string;
   [key: string]: unknown;
 }
 
@@ -380,6 +398,8 @@ export function uiToApiWorkflow(ui: UiWorkflow, objectInfo: ObjectInfo): ApiWork
 
   for (const scope of scopes) relayFollowers(scope, api, resolveLink);
   for (const scope of scopes) switchPanels(scope, api, insides);
+  placeInGroups(ui, root, api);
+  pinAppInputs(ui, root, insides, api);
 
   /*
    * A graph with nothing that saves or previews an image produces no output at
@@ -394,6 +414,189 @@ export function uiToApiWorkflow(ui: UiWorkflow, objectInfo: ObjectInfo): ApiWork
   }
 
   return api;
+}
+
+/** A point or a size as ComfyUI writes it: `[a, b]`, or `{0: a, 1: b}` in older files. */
+function pair(value: unknown): [number, number] | null {
+  const raw = value as Record<number, unknown> | null | undefined;
+  const a = Number(raw?.[0]);
+  const b = Number(raw?.[1]);
+  return Number.isFinite(a) && Number.isFinite(b) ? [a, b] : null;
+}
+
+/**
+ * Sections, from the groups drawn around nodes on the canvas.
+ *
+ * A big workflow is already organised — by its author, in ComfyUI, into boxes
+ * called "Upscale", "Face fix", "LoRAs". That is the structure a long form
+ * needs, and it was thrown away on import. Each node now remembers the group it
+ * sits in, and where it sits, and the form is built from those.
+ *
+ * A node is in the smallest group that contains its middle — a group inside a
+ * group is the more specific of the two. Everything inside a subgraph is in the
+ * group its subgraph node sits in, since the inside has no place on the canvas
+ * the form could follow. Groups are numbered as the canvas reads: top to
+ * bottom, and left to right along a row of them.
+ */
+function placeInGroups(ui: UiWorkflow, root: Scope, api: ApiWorkflow): void {
+  const groups = (ui.groups ?? [])
+    .map((group, index) => {
+      const box = group?.bounding;
+      if (!Array.isArray(box) || box.length < 4 || !box.slice(0, 4).every(Number.isFinite)) {
+        return null;
+      }
+      const [x, y, width, height] = box as [number, number, number, number];
+      return {
+        id: `group-${group.id ?? index}`,
+        title: String(group.title ?? '').trim() || 'Group',
+        ...(typeof group.color === 'string' && group.color ? { color: group.color } : {}),
+        x,
+        y,
+        width,
+        height,
+      };
+    })
+    .filter((group): group is NonNullable<typeof group> => group !== null);
+
+  // Reading order: rows of groups whose tops are close, each row left to right.
+  const ROW = 120;
+  const ordered = [...groups].sort((a, b) => (Math.abs(a.y - b.y) <= ROW ? a.x - b.x : a.y - b.y));
+  const order = new Map(ordered.map((group, index) => [group.id, index]));
+
+  for (const [id, node] of Object.entries(api)) {
+    const rootId = Number(id.split(':')[0]);
+    const ui = root.nodes.get(rootId);
+    const pos = pair(ui?.pos);
+    if (!ui || !pos) continue;
+    const size = pair(ui.size) ?? [0, 0];
+    const middle = [pos[0] + size[0] / 2, pos[1] + size[1] / 2];
+    node._meta = { ...(node._meta ?? {}), position: pos };
+
+    const home = groups
+      .filter(
+        (group) =>
+          middle[0]! >= group.x &&
+          middle[0]! <= group.x + group.width &&
+          middle[1]! >= group.y &&
+          middle[1]! <= group.y + group.height,
+      )
+      .sort((a, b) => a.width * a.height - b.width * b.height)[0];
+    if (home) {
+      node._meta.section = {
+        id: home.id,
+        title: home.title,
+        ...(home.color ? { color: home.color } : {}),
+        order: order.get(home.id) ?? 0,
+      };
+    }
+  }
+}
+
+/**
+ * The dials chosen in ComfyUI's App Mode, pinned to the top of the form.
+ *
+ * App Mode is ComfyUI's own answer to "which of these dials matter": you click
+ * the inputs on the canvas, in the order you want them, and the workflow keeps
+ * the list in `extra.linearData.inputs` as `[node, widget]` pairs. Exactly the
+ * choice a long form needs made, made where the graph is.
+ *
+ * The node is named three ways, depending on how new the frontend that saved
+ * it was: a plain id on the canvas; a widget id, `graph:node:widget`, whose
+ * graph is the workflow itself or a subgraph definition; or a node inside a
+ * subgraph as `subgraph:node`. A dial on a subgraph node is the input inside
+ * that its value is handed to — each of them, if it feeds several.
+ */
+function pinAppInputs(
+  ui: UiWorkflow,
+  root: Scope,
+  insides: Map<string, Scope>,
+  api: ApiWorkflow,
+): void {
+  const entries = ui.extra?.linearData?.inputs;
+  if (!Array.isArray(entries)) return;
+
+  const pin = (nodeId: string, input: string, at: number) => {
+    const node = api[nodeId];
+    if (!node || !(input in (node.inputs ?? {}))) return;
+    const pinned = { ...(node._meta?.pinned ?? {}) };
+    if (pinned[input] === undefined) pinned[input] = at;
+    node._meta = { ...(node._meta ?? {}), pinned };
+  };
+
+  /** The inputs inside a subgraph node that one of its own inputs feeds. */
+  const through = (
+    prefix: string,
+    instance: UiNode,
+    name: string,
+    depth = 0,
+  ): [string, string][] => {
+    const inside = insides.get(`${prefix}${instance.id}`);
+    const definition = inside?.parent?.definition;
+    if (!inside || !definition || depth > MAX_NESTING) return [];
+    const index = (definition.inputs ?? []).findIndex((input) => input.name === name);
+    if (index < 0) return [];
+    const found: [string, string][] = [];
+    for (const node of inside.nodes.values()) {
+      for (const input of node.inputs ?? []) {
+        if (input.link === null || input.link === undefined) continue;
+        const link = inside.links.get(input.link);
+        if (!link || link.origin !== SUBGRAPH_IN || link.slot !== index) continue;
+        if (insides.has(`${inside.prefix}${node.id}`)) {
+          found.push(...through(inside.prefix, node, input.name, depth + 1));
+        } else {
+          found.push([`${inside.prefix}${node.id}`, input.name]);
+        }
+      }
+    }
+    return found;
+  };
+
+  /** A node on the root canvas: itself, or what a subgraph node hands its value to. */
+  const onCanvas = (nodeId: number, name: string): [string, string][] => {
+    const node = root.nodes.get(nodeId);
+    if (!node) return [];
+    if (insides.has(String(nodeId))) return through('', node, name);
+    return [[String(nodeId), name]];
+  };
+
+  /** A node inside a subgraph definition: that node in every use of it. */
+  const inDefinition = (definitionId: string, nodeId: string, name: string): [string, string][] =>
+    [...insides.values()]
+      .filter((scope) => scope.parent?.definition.id === definitionId)
+      .map((scope): [string, string] => [`${scope.prefix}${nodeId}`, name]);
+
+  const decode = (part: string) => {
+    try {
+      return decodeURIComponent(part);
+    } catch {
+      return part;
+    }
+  };
+
+  entries.forEach((entry, at) => {
+    if (!Array.isArray(entry)) return;
+    const [stored, named] = entry as [unknown, unknown];
+    let name = typeof named === 'string' ? named : '';
+    let targets: [string, string][] = [];
+
+    if (typeof stored === 'number' || (typeof stored === 'string' && /^\d+$/.test(stored))) {
+      targets = onCanvas(Number(stored), name);
+    } else if (typeof stored === 'string' && stored.includes(':')) {
+      const parts = stored.split(':');
+      const [graph, node] = [parts[0]!, decode(parts[1] ?? '')];
+      if (parts.length === 3) name = decode(parts[2]!);
+      if (graph === ui.id || !ui.id) {
+        targets = /^\d+$/.test(node) ? onCanvas(Number(node), name) : [];
+      }
+      if (targets.length === 0) targets = inDefinition(graph, node, name);
+      // An execution path, `10:101`: already a converted id.
+      if (targets.length === 0 && parts.every((part) => /^\d+$/.test(part))) {
+        targets = [[stored, name]];
+      }
+    }
+
+    for (const [nodeId, input] of targets) pin(nodeId, input, at);
+  });
 }
 
 /** AusBoss's switch panel: drawn in the editor, never run. See `workflowSwitches`. */

@@ -1,4 +1,4 @@
-import { planFormRuns, usesPointLine } from '@latent/shared';
+import { planMainForm, usesPointLine } from '@latent/shared';
 import type { ParamField } from '@latent/shared';
 
 import { cn } from './ui';
@@ -44,8 +44,15 @@ export function FormPreview({ fields }: { fields: ParamField[] }) {
           </p>
         ) : (
           <>
-            {planFormRuns(main).map((run, index) =>
-              run.kind === 'chips' ? (
+            {planMainForm(main).map((run, index) =>
+              run.kind === 'heading' ? (
+                <p
+                  key={index}
+                  className="pt-1 text-[10px] font-semibold tracking-wide text-muted uppercase"
+                >
+                  {run.section?.title ?? 'Other'}
+                </p>
+              ) : run.kind === 'chips' ? (
                 <div key={index} className="grid grid-cols-2 gap-1.5">
                   {run.fields.map((field) => (
                     <PreviewCell key={field.id} field={field} />

@@ -3228,6 +3228,38 @@ describe('reading a ComfyUI installation', () => {
       // The two already here, plus the unmarked one that is skipped every time.
       expect(again.skipped).toBe(3);
 
+      /*
+       * A file edited in ComfyUI is read again — here, a group drawn around
+       * everything and a dial chosen in App Mode — and what was arranged in
+       * Latent stays.
+       */
+      const editor = found.find((workflow) => workflow.name === 'editor')!;
+      const before2 = await json<WorkflowDetail>(api(`/api/workflows/${editor.id}`));
+      const someField = before2.schema.fields.find((field) => !field.hidden)!;
+      await api(`/api/workflows/${editor.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ overrides: { [someField.id]: { label: 'Mine' } } }),
+      });
+      writeFileSync(
+        join(workflows, 'API_editor.json'),
+        JSON.stringify({
+          ...sd15Txt2ImgUi,
+          groups: [{ id: 1, title: 'Everything', bounding: [-10000, -10000, 20000, 20000] }],
+        }),
+      );
+      const third = await json<{ imported: number; skipped: number; refreshed?: number }>(
+        api('/api/workflows/scan', { method: 'POST' }),
+      );
+      expect(third.imported).toBe(0);
+      expect(third.refreshed).toBe(1);
+      expect(third.skipped).toBe(2);
+      const after2 = await json<WorkflowDetail>(api(`/api/workflows/${editor.id}`));
+      expect(after2.schema.fields.some((field) => field.section?.title === 'Everything')).toBe(
+        true,
+      );
+      expect(after2.schema.fields.find((field) => field.id === someField.id)?.label).toBe('Mine');
+      expect(after2.visible).toBe(false);
+
       const chosen = found[0]!;
       const updated = await json<WorkflowDetail>(
         api(`/api/workflows/${chosen.id}`, {

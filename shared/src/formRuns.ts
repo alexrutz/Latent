@@ -1,4 +1,4 @@
-import type { ParamField, ParamRole } from './paramTypes.js';
+import type { FormSection, ParamField, ParamRole } from './paramTypes.js';
 import { usesPointLine } from './randomParams.js';
 
 /**
@@ -138,4 +138,63 @@ export function groupByNode(fields: ParamField[]): FieldGroup[] {
   }
 
   return groups;
+}
+
+export interface SectionGroup {
+  /** The ComfyUI group, or `null` for the fields in none. */
+  section: FormSection | null;
+  fields: ParamField[];
+}
+
+/**
+ * Fields under the ComfyUI group their node sits in, groups in canvas order.
+ *
+ * The ones in no group come last, together. A workflow with no groups at all
+ * gives back one bucket with no section, which a caller draws as it always
+ * did — so a graph nobody organised looks exactly as before.
+ */
+export function groupBySection(fields: ParamField[]): SectionGroup[] {
+  const sections = new Map<string, SectionGroup>();
+  const loose: ParamField[] = [];
+  for (const field of fields) {
+    if (!field.section) {
+      loose.push(field);
+      continue;
+    }
+    const known = sections.get(field.section.id);
+    if (known) known.fields.push(field);
+    else sections.set(field.section.id, { section: field.section, fields: [field] });
+  }
+  const ordered = [...sections.values()].sort(
+    (a, b) => (a.section?.order ?? 0) - (b.section?.order ?? 0),
+  );
+  if (loose.length > 0) ordered.push({ section: null, fields: loose });
+  return ordered;
+}
+
+/** A section's heading between the runs of the main form. */
+export interface SectionHeading {
+  kind: 'heading';
+  /** `null` heads the fields in no group. */
+  section: FormSection | null;
+}
+
+/**
+ * The main form, in the shape the workflow was organised into in ComfyUI.
+ *
+ * The App Mode dials first, as they were chosen; then the rest of the main
+ * fields under the group their node sits in, groups in canvas order, and the
+ * ones in no group last. A workflow with no groups is laid out exactly as
+ * `planFormRuns` always laid it out — this only adds what the canvas says.
+ */
+export function planMainForm(fields: ParamField[]): (FormRun | SectionHeading)[] {
+  if (!fields.some((field) => field.section)) return planFormRuns(fields);
+  const pinned = fields.filter((field) => field.pinned !== undefined);
+  const rest = fields.filter((field) => field.pinned === undefined);
+  const items: (FormRun | SectionHeading)[] = [...planFormRuns(pinned)];
+  for (const group of groupBySection(rest)) {
+    items.push({ kind: 'heading', section: group.section });
+    items.push(...planFormRuns(group.fields));
+  }
+  return items;
 }

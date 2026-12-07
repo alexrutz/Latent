@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import {
@@ -11,16 +11,18 @@ import {
   defaultValues,
   findFieldByRole,
   groupByNode,
+  groupBySection,
+  planMainForm,
   isBypassField,
   isLlamaServerField,
   matchSystemPrompt,
-  planFormRuns,
   queueThroughBatch,
   usesPointLine,
 } from '@latent/shared';
 import type {
   ConnectionSummary,
   InputBatches,
+  FormSection,
   ParamField,
   ParamValues,
   SystemPrompt,
@@ -481,7 +483,7 @@ function GenerateForm({
    * the user dragged them into is preserved exactly.
    */
   const mainRuns = useMemo(
-    () => planFormRuns(fields.filter((candidate) => candidate.group === 'main')),
+    () => planMainForm(fields.filter((candidate) => candidate.group === 'main')),
     [fields],
   );
 
@@ -900,7 +902,9 @@ function GenerateForm({
         decision about chips rather than a reordering of them.
       */}
         {mainRuns.map((run, runIndex) =>
-          run.kind === 'chips' ? (
+          run.kind === 'heading' ? (
+            <SectionTitle key={`heading-${run.section?.id ?? 'other'}`} section={run.section} />
+          ) : run.kind === 'chips' ? (
             /*
             A two-column grid, not a wrapping row.
 
@@ -1057,63 +1061,68 @@ function GenerateForm({
               The wide controls (text, image) still take a full row inside
               their group, because they cannot be read in half of one.
             */}
-              <div className="space-y-4">
-                {groupByNode(advancedFields).map((group) => {
-                  /*
-                   * A node bypassed on the workflow view says so on its
-                   * heading, and its settings fade: still there to change, but
-                   * doing nothing this run.
-                   */
-                  const nodeBypassed = bypassed.has(group.nodeId);
-                  return (
-                    <section key={group.nodeId} className="space-y-1.5">
-                      <h3 className="flex items-baseline gap-2 border-b border-line pb-1">
-                        <span
-                          className={cn(
-                            'min-w-0 truncate text-xs font-medium tracking-wide uppercase',
-                            nodeBypassed ? 'text-fuchsia-300 line-through' : 'text-muted',
-                          )}
-                        >
-                          {group.title}
-                        </span>
-                        {nodeBypassed && (
-                          // Purple, as a bypassed node is in ComfyUI's editor.
-                          <span className="shrink-0 rounded bg-fuchsia-500/20 px-1.5 text-[10px] text-fuchsia-300 uppercase">
-                            bypassed
-                          </span>
-                        )}
-                        <span className="shrink-0 text-[11px] text-muted/70">
-                          {group.fields.length}
-                        </span>
-                      </h3>
-                      <div className="flex flex-wrap gap-1.5">
-                        {group.fields.map((field) => (
-                          <div
-                            key={field.id}
-                            className={cn(
-                              'min-w-0',
-                              isWideControl(field) ? 'w-full space-y-1' : 'max-w-full',
-                              field.idle && 'opacity-50',
-                              nodeBypassed && 'opacity-50',
-                            )}
-                          >
-                            {isWideControl(field) && (
-                              <span className="block truncate text-[11px] tracking-wide text-muted uppercase">
-                                {field.label}
+              <AdvancedSections
+                fields={advancedFields}
+                renderNodes={(list) => (
+                  <div className="space-y-4">
+                    {groupByNode(list).map((group) => {
+                      /*
+                       * A node bypassed on the workflow view says so on its
+                       * heading, and its settings fade: still there to change, but
+                       * doing nothing this run.
+                       */
+                      const nodeBypassed = bypassed.has(group.nodeId);
+                      return (
+                        <section key={group.nodeId} className="space-y-1.5">
+                          <h3 className="flex items-baseline gap-2 border-b border-line pb-1">
+                            <span
+                              className={cn(
+                                'min-w-0 truncate text-xs font-medium tracking-wide uppercase',
+                                nodeBypassed ? 'text-fuchsia-300 line-through' : 'text-muted',
+                              )}
+                            >
+                              {group.title}
+                            </span>
+                            {nodeBypassed && (
+                              // Purple, as a bypassed node is in ComfyUI's editor.
+                              <span className="shrink-0 rounded bg-fuchsia-500/20 px-1.5 text-[10px] text-fuchsia-300 uppercase">
+                                bypassed
                               </span>
                             )}
-                            <AdvancedRow
-                              field={field}
-                              value={values[field.id] ?? field.defaultValue}
-                              onChange={(value) => setValue(field.id, value)}
-                            />
+                            <span className="shrink-0 text-[11px] text-muted/70">
+                              {group.fields.length}
+                            </span>
+                          </h3>
+                          <div className="flex flex-wrap gap-1.5">
+                            {group.fields.map((field) => (
+                              <div
+                                key={field.id}
+                                className={cn(
+                                  'min-w-0',
+                                  isWideControl(field) ? 'w-full space-y-1' : 'max-w-full',
+                                  field.idle && 'opacity-50',
+                                  nodeBypassed && 'opacity-50',
+                                )}
+                              >
+                                {isWideControl(field) && (
+                                  <span className="block truncate text-[11px] tracking-wide text-muted uppercase">
+                                    {field.label}
+                                  </span>
+                                )}
+                                <AdvancedRow
+                                  field={field}
+                                  value={values[field.id] ?? field.defaultValue}
+                                  onChange={(value) => setValue(field.id, value)}
+                                />
+                              </div>
+                            ))}
                           </div>
-                        ))}
-                      </div>
-                    </section>
-                  );
-                })}
-              </div>
+                        </section>
+                      );
+                    })}
+                  </div>
+                )}
+              />
             </Sheet>
           </>
         )}
@@ -1621,5 +1630,119 @@ function SendToWorkflow({
         </p>
       </Sheet>
     </>
+  );
+}
+
+/**
+ * Advanced, under the ComfyUI groups the workflow's author drew.
+ *
+ * A big graph has eighty settings in Advanced, and as one run of node headings
+ * they were a list to scroll rather than a place to find things. Where the
+ * canvas has groups — "Upscale", "Face fix", "LoRAs" — each is a section here,
+ * in the group's colour, folded or open, with a row of chips to jump straight
+ * to one. A graph with no groups is drawn exactly as before.
+ */
+function AdvancedSections({
+  fields,
+  renderNodes,
+}: {
+  fields: ParamField[];
+  renderNodes: (fields: ParamField[]) => ReactNode;
+}) {
+  const sections = useMemo(() => groupBySection(fields), [fields]);
+  const [folded, setFolded] = useState<Set<string>>(() => new Set());
+  const anchors = useRef(new Map<string, HTMLElement>());
+
+  if (sections.length === 1 && sections[0]!.section === null) {
+    return <>{renderNodes(sections[0]!.fields)}</>;
+  }
+
+  const keyOf = (group: (typeof sections)[number]) => group.section?.id ?? 'other';
+  const toggle = (key: string) =>
+    setFolded((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-1.5" role="navigation" aria-label="Sections">
+        {sections.map((group) => (
+          <button
+            key={keyOf(group)}
+            type="button"
+            onClick={() => {
+              setFolded((current) => {
+                const next = new Set(current);
+                next.delete(keyOf(group));
+                return next;
+              });
+              anchors.current.get(keyOf(group))?.scrollIntoView({ block: 'start' });
+            }}
+            className="flex items-center gap-1.5 rounded-full border border-line bg-surface-2 px-2.5 py-1 text-xs"
+          >
+            <span
+              aria-hidden
+              className="size-2.5 rounded-full"
+              style={{ backgroundColor: group.section?.color ?? 'var(--color-surface-3)' }}
+            />
+            {group.section?.title ?? 'Other'}
+          </button>
+        ))}
+      </div>
+
+      {sections.map((group) => {
+        const key = keyOf(group);
+        const open = !folded.has(key);
+        return (
+          <section
+            key={key}
+            ref={(element) => {
+              if (element) anchors.current.set(key, element);
+              else anchors.current.delete(key);
+            }}
+            aria-label={group.section?.title ?? 'Other'}
+            data-testid="form-section"
+            className="scroll-mt-2 space-y-3 rounded-xl border-l-4 border-line pl-3"
+            style={group.section?.color ? { borderColor: group.section.color } : undefined}
+          >
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => toggle(key)}
+              className="flex w-full items-baseline gap-2 text-left"
+            >
+              <span aria-hidden className="text-[10px] text-muted">
+                {open ? '▾' : '▸'}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+                {group.section?.title ?? 'Other'}
+              </span>
+              <span className="shrink-0 text-[11px] text-muted">{group.fields.length}</span>
+            </button>
+            {open && renderNodes(group.fields)}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A group's name over its settings on the main form, in the group's colour. */
+function SectionTitle({ section }: { section: FormSection | null }) {
+  return (
+    <h3
+      data-testid="main-section"
+      className="flex items-center gap-2 pt-2 text-xs font-semibold tracking-wide text-muted uppercase"
+    >
+      <span
+        aria-hidden
+        className="h-3 w-1 rounded-full"
+        style={{ backgroundColor: section?.color ?? 'var(--color-line)' }}
+      />
+      {section?.title ?? 'Other'}
+    </h3>
   );
 }

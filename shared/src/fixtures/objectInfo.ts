@@ -804,6 +804,8 @@ export const objectInfoFixture: ObjectInfo = {
       ...Array.from({ length: 3 }, () => 'IMAGE'),
       ...Array.from({ length: 3 }, () => 'AUDIO'),
       ...Array.from({ length: 3 }, () => 'AUDIO'),
+      // Everything switched on, as one bundle for a chat node.
+      'LLAMA_REFERENCES',
     ],
     input: {
       required: {

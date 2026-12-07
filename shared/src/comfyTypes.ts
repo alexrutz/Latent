@@ -41,6 +41,19 @@ export interface ApiWorkflowNode {
      * subgraph's insides is behind the scenes, and goes to Advanced.
      */
     promoted?: string[];
+    /**
+     * The ComfyUI group this node sits in on the canvas — a subgraph's insides
+     * in the group its node sits in — which becomes a section of the form.
+     * See `FormSection`.
+     */
+    section?: { id: string; title: string; color?: string; order: number };
+    /** Where it sits on the canvas, to order a section the way the graph reads. */
+    position?: [number, number];
+    /**
+     * Inputs chosen in ComfyUI's App Mode, with their place in that list: the
+     * dials the workflow's author put in front, in the order they picked them.
+     */
+    pinned?: Record<string, number>;
   };
 }
 

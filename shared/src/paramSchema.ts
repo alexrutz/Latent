@@ -874,6 +874,9 @@ function besideTheirPictures(sorted: ParamField[]): ParamField[] {
   return out;
 }
 
+/** Where an App Mode dial's order starts: before anything a role places. */
+const PINNED_ORDER = -100_000;
+
 export function buildParamSchema(workflow: ApiWorkflow, objectInfo: ObjectInfo = {}): ParamSchema {
   const prompts = classifyPrompts(workflow);
   const fields: ParamField[] = [];
@@ -950,7 +953,15 @@ export function buildParamSchema(workflow: ApiWorkflow, objectInfo: ObjectInfo =
         role !== 'image_input' &&
         role !== 'folder_image';
       const panel = !behind && role === 'other' && isTitledConstant(node, def, inputName);
-      const group: ParamGroup = !behind && (mainIndex >= 0 || panel) ? 'main' : 'advanced';
+      /*
+       * Chosen in ComfyUI's App Mode: on the main form, first, in the order
+       * they were chosen — whatever the role, and even inside a subgraph. The
+       * workflow's author said these are the dials that matter.
+       */
+      const pinned = node._meta?.pinned?.[inputName];
+      const isPinned = typeof pinned === 'number' && inputName !== 'control_after_generate';
+      const group: ParamGroup =
+        isPinned || (!behind && (mainIndex >= 0 || panel)) ? 'main' : 'advanced';
 
       fields.push({
         id: `${nodeId}.${inputName}`,
@@ -995,13 +1006,17 @@ export function buildParamSchema(workflow: ApiWorkflow, objectInfo: ObjectInfo =
          */
         hidden: inputName === 'control_after_generate',
         // A titled constant goes after the fields the roles place, in the
-        // order the workflow has them.
-        order: panel
-          ? MAIN_ROLE_ORDER.length + fields.length
-          : group === 'main'
-            ? mainIndex
-            : fields.length,
+        // order the workflow has them. A pinned field goes before all of them.
+        order: isPinned
+          ? PINNED_ORDER + pinned
+          : panel
+            ? MAIN_ROLE_ORDER.length + fields.length
+            : group === 'main'
+              ? mainIndex
+              : fields.length,
         unknownNodeType,
+        ...(node._meta?.section ? { section: node._meta.section } : {}),
+        ...(isPinned ? { pinned } : {}),
       });
     }
   }
@@ -1060,8 +1075,27 @@ export function buildParamSchema(workflow: ApiWorkflow, objectInfo: ObjectInfo =
   const main = besideTheirPictures(
     fields.filter((f) => f.group === 'main').sort((a, b) => a.order - b.order),
   );
+  /*
+   * Advanced, as the canvas reads, where the canvas says: section by section,
+   * then by where each node sits — so a group's settings come out in the
+   * order its nodes are laid out in it. A workflow imported before positions
+   * were kept has none, and keeps the order it always had.
+   */
+  const place = (field: ParamField) => workflow[field.nodeId]?._meta?.position;
   const advanced = besideTheirPictures(
-    fields.filter((f) => f.group === 'advanced').sort((a, b) => a.order - b.order),
+    fields
+      .filter((f) => f.group === 'advanced')
+      .sort((a, b) => {
+        const [pa, pb] = [place(a), place(b)];
+        if (pa && pb && a.nodeId !== b.nodeId) {
+          const sa = a.section?.order ?? Number.MAX_SAFE_INTEGER;
+          const sb = b.section?.order ?? Number.MAX_SAFE_INTEGER;
+          if (sa !== sb) return sa - sb;
+          if (pa[1] !== pb[1]) return pa[1] - pb[1];
+          if (pa[0] !== pb[0]) return pa[0] - pb[0];
+        }
+        return a.order - b.order;
+      }),
   );
   main.forEach((f, i) => (f.order = i));
   advanced.forEach((f, i) => (f.order = i));

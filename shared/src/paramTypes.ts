@@ -76,6 +76,19 @@ export type ControlKind =
 
 export type ParamGroup = 'main' | 'advanced';
 
+/**
+ * A part of the form: one of the groups drawn around nodes in ComfyUI.
+ *
+ * `order` is the group's place on the canvas, read top to bottom and left to
+ * right; `color` is the group's own, as ComfyUI writes it.
+ */
+export interface FormSection {
+  id: string;
+  title: string;
+  color?: string;
+  order: number;
+}
+
 export interface ParamField {
   /** Stable identifier: `${nodeId}.${inputName}`. */
   id: string;
@@ -141,6 +154,14 @@ export interface ParamField {
    * typed by inspecting its literal value.
    */
   unknownNodeType: boolean;
+  /** The ComfyUI group the field's node sits in. Absent when it is in none. */
+  section?: FormSection;
+  /**
+   * Its place among the inputs chosen in ComfyUI's App Mode, when it is one:
+   * those lead the main form, in that order, unless the form editor says
+   * otherwise.
+   */
+  pinned?: number;
 }
 
 /** User customisations, stored separately so a re-scan never loses them. */

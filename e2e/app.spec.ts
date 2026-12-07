@@ -17,6 +17,7 @@ import {
   sd15Txt2ImgUi,
   subgraphVideoUi,
   subgraphSwitchesUi,
+  groupedCanvasUi,
   sd15WithLoraInput,
   uiFormatWorkflow,
   withLlamaServer,
@@ -9612,5 +9613,81 @@ test.describe('a model server in router mode', () => {
     const sent = (await (await llama.get('/__requests')).json()) as { model?: string }[];
     await llama.dispose();
     expect(sent.at(-1)?.model).toBe('qwen3-30b-a3b');
+  });
+});
+
+/**
+ * A workflow organised in ComfyUI: the dials chosen in App Mode lead the form
+ * in the order they were chosen, and Advanced is laid out by the groups drawn
+ * around the nodes, in the canvas's reading order.
+ */
+test.describe('a form arranged in ComfyUI', () => {
+  test.beforeEach(async () => {
+    await resetState();
+  });
+
+  test('pins the App Mode dials and sections the main form by group', async ({ page }) => {
+    await withApi((ctx) =>
+      ctx.post('/api/workflows', { data: { name: 'Grouped canvas', graph: groupedCanvasUi } }),
+    );
+    await open(page, '/');
+
+    // The three chosen dials, first and in order, before any section.
+    const main = page.locator('main');
+    const top = async (locator: ReturnType<Page['locator']>) =>
+      (await locator.first().boundingBox())!.y;
+    const cfg = await top(main.getByRole('button', { name: /^CFG/ }));
+    const width = await top(main.getByRole('button', { name: /^Width/ }));
+    const steps = await top(main.getByRole('button', { name: /^Steps/ }));
+    const headings = main.getByTestId('main-section');
+    expect(cfg).toBeLessThanOrEqual(width);
+    expect(width).toBeLessThanOrEqual(steps);
+    expect(steps).toBeLessThan(await top(headings));
+
+    // Then the rest of the main form under its groups, in canvas order.
+    await expect(headings).toHaveText(['Models', 'Size', 'Prompts', 'Negative', 'Other']);
+    await page.screenshot({ path: 'test-results/form-sections.png' });
+  });
+
+  test('lays Advanced out by group, with chips to jump and sections to fold', async ({ page }) => {
+    const made = await withApi(async (ctx) => {
+      const response = await ctx.post('/api/workflows', {
+        data: { name: 'Grouped canvas', graph: groupedCanvasUi },
+      });
+      const workflow = (await response.json()) as { id: string };
+      // Sent to Advanced in the form editor: Latent's say beats the canvas's.
+      await ctx.patch(`/api/workflows/${workflow.id}`, {
+        data: {
+          overrides: {
+            '1.ckpt_name': { group: 'advanced' },
+            '4.height': { group: 'advanced' },
+            '5.cfg': { group: 'advanced' },
+          },
+        },
+      });
+      return workflow;
+    });
+    expect(made.id).toBeTruthy();
+    await open(page, '/');
+
+    await page.getByRole('button', { name: /^Advanced/ }).click();
+    const sheet = page.getByRole('dialog', { name: 'Advanced' });
+    const sections = sheet.getByTestId('form-section');
+    await expect(sections.first()).toHaveAttribute('aria-label', 'Models');
+    await expect(sections.nth(1)).toHaveAttribute('aria-label', 'Size');
+    await expect(sections.last()).toHaveAttribute('aria-label', 'Other');
+    // A pinned dial moved to Advanced by hand lands in its own group there.
+    await expect(sections.last().getByText(/CFG/)).toBeVisible();
+    await page.screenshot({ path: 'test-results/form-sections-advanced.png' });
+
+    const models = sections.first();
+    const fold = models.getByRole('button', { name: /Models/ });
+    await fold.click();
+    await expect(fold).toHaveAttribute('aria-expanded', 'false');
+    await sheet
+      .getByRole('navigation', { name: 'Sections' })
+      .getByRole('button', { name: 'Models' })
+      .click();
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
   });
 });

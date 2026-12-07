@@ -3063,6 +3063,7 @@ function ComfyFolderSection() {
                 result.ok
                   ? (result.message ??
                       `Read ${result.imported} new` +
+                        (result.refreshed ? `, ${result.refreshed} updated from their files` : '') +
                         (result.skipped ? `, ${result.skipped} already here` : '') +
                         (result.failed.length ? `, ${result.failed.length} could not be read` : ''))
                   : (result.message ?? 'Could not read that folder.'),
