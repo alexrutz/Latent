@@ -66,6 +66,9 @@ def thinking_input() -> Any:
     })
 
 
+#: How a clip is sent to a llama-server. See ``media_inputs``.
+VIDEO_MODES = ["auto", "frames", "native"]
+
 #: How many picture inputs a chat node can grow to.
 MAX_IMAGES = 8
 
@@ -225,6 +228,19 @@ def media_inputs(lazy: bool = True) -> Dict[str, Any]:
             "label_on": "send references",
             "label_off": "no references",
             "tooltip": "Off ignores whatever is wired to 'references'.",
+        }),
+        "video_mode": (VIDEO_MODES, {
+            "default": "auto",
+            "tooltip": "How a clip reaches a llama-server. frames: some of its "
+                       "frames, as pictures — works with any vision model. "
+                       "native: the clip itself, which the server decodes and "
+                       "timestamps (needs a recent llama-server with ffmpeg and "
+                       "a model that takes video). auto: native when the server "
+                       "says the model takes video, frames otherwise. Native "
+                       "falls back to frames if the server refuses it. In "
+                       "native mode the server's --video-fps (or the model's own "
+                       "rate) decides how many frames it looks at, not "
+                       "'video_frames'.",
         }),
     }
 

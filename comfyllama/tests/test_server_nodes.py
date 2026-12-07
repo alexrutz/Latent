@@ -77,7 +77,11 @@ class StubHandler(BaseHTTPRequestHandler):
             self._json(state["health"], state["health_status"])
         elif self.path == "/v1/models":
             self._record(self.path, None)
-            self._json({"data": [{"id": name} for name in state["models"]]})
+            modalities = state.get("modalities") or {}
+            self._json({"data": [
+                {"id": name, **({"architecture": {"input_modalities": modalities[name]}}
+                                if name in modalities else {})}
+                for name in state["models"]]})
         elif self.path == "/props":
             self._record(self.path, None)
             self._json(state["props"])
@@ -97,6 +101,15 @@ class StubHandler(BaseHTTPRequestHandler):
                 return self._json({"error": {
                     "message": f"model '{requested}' not found"}}, 404)
         if self.path == "/v1/chat/completions":
+            # What llama-server says about media its projector cannot take.
+            kinds = {part.get("type") for message in payload.get("messages", [])
+                     if isinstance(message.get("content"), list)
+                     for part in message["content"]}
+            for kind, wire in (("audio", "input_audio"), ("video", "input_video")):
+                if kind in state.get("refuse", set()) and wire in kinds:
+                    return self._json({"error": {"message":
+                        f"{kind} input is not supported - hint: if this is "
+                        "unexpected, you may need to provide the mmproj"}}, 500)
             if state["error"]:
                 return self._json({"error": {"message": state["error"]}}, 400)
             events = [{"choices": [{"delta": {"reasoning_content": piece}}]}
@@ -174,6 +187,8 @@ class ServerTestCase(unittest.TestCase):
         self.stub.state["strict_models"] = False
         self.stub.state["health"] = {"status": "ok"}
         self.stub.state["health_status"] = 200
+        self.stub.state["modalities"] = {}
+        self.stub.state["refuse"] = set()
 
     def connect(self, **kwargs):
         options = {"base_url": self.stub.url, "timeout": 10, "check_connection": False}
@@ -1065,3 +1080,122 @@ class TestAllInOneNode(ServerTestCase):
         for name in ("image", "image_2", "video", "audio", "server", "messages",
                      "sampling", "grammar", "api_key"):
             self.assertIn(name, optional)
+
+
+
+@unittest.skipUnless(HAVE_IMAGING, "Pillow, numpy and torch are required")
+class TestMediaTheModelCanTake(ServerTestCase):
+    """Sound only to a model that hears; a clip natively, or as frames."""
+
+    def setUp(self):
+        super().setUp()
+        import torch
+
+        from comfyllama.references import bundle
+
+        sound = {"waveform": torch.zeros((1, 1, 1600)), "sample_rate": 16000}
+        self.clip = torch.rand((48, 16, 16, 3))
+        self.refs = bundle([torch.zeros((1, 8, 8, 3))], [self.clip], [sound], [sound],
+                           names={"video_1": "street.mp4"}, fps=24)
+
+    def run_node(self, **kwargs):
+        options = dict(base_url=self.stub.url, model="stub-model", system="", prompt="go",
+                       thinking="auto", output="text", max_tokens=8, temperature=0.0,
+                       top_p=1.0, seed=0, timeout=10, references=self.refs,
+                       video_frames=4, image_max_size=32)
+        options.update(kwargs)
+        return remote.LlamaServerLLM().generate(**options)
+
+    def sent_parts(self, index=-1):
+        message = self.requests_to("/v1/chat/completions")[index]["payload"]["messages"][-1]
+        return message["content"]
+
+    def kinds(self, index=-1):
+        return [part["type"] for part in self.sent_parts(index)]
+
+    def test_a_model_that_cannot_hear_gets_no_sound(self):
+        self.stub.state["modalities"] = {"stub-model": ["text", "image"]}
+        self.run_node(video_mode="frames")
+        self.assertNotIn("input_audio", self.kinds())
+        texts = " ".join(p.get("text", "") for p in self.sent_parts())
+        self.assertNotIn("soundtrack", texts)
+        self.assertEqual(len(self.requests_to("/v1/chat/completions")), 1)
+
+    def test_a_model_that_hears_gets_both_sounds(self):
+        self.stub.state["modalities"] = {"stub-model": ["text", "image", "audio"]}
+        self.run_node(video_mode="frames")
+        self.assertEqual(self.kinds().count("input_audio"), 2)
+
+    def test_a_refusal_drops_the_sound_and_tries_again(self):
+        self.stub.state["refuse"] = {"audio"}
+        text, _, _ = self.run_node(video_mode="frames")
+        self.assertEqual(text, "Hello world")
+        self.assertIn("input_audio", self.kinds(0))
+        self.assertNotIn("input_audio", self.kinds(1))
+
+    def test_native_sends_the_clip_as_an_mp4(self):
+        self.stub.state["modalities"] = {"stub-model": ["text", "image", "video"]}
+        self.run_node(video_mode="native")
+        videos = [p for p in self.sent_parts() if p["type"] == "input_video"]
+        self.assertEqual(len(videos), 1)
+        data = videos[0]["input_video"]["data"]
+        self.assertTrue(data.startswith("data:video/mp4;base64,"))
+        import base64
+
+        mp4 = base64.b64decode(data.split(",", 1)[1])
+        self.assertEqual(mp4[4:8], b"ftyp")
+        # Frames are not sent alongside it: one picture, the reference still.
+        # Two seconds at 24 fps: the clip goes at 12, for the server to thin.
+        self.assertEqual(self.kinds().count("image_url"), 1)
+
+    def test_auto_goes_native_only_when_the_model_takes_video(self):
+        self.stub.state["modalities"] = {"stub-model": ["text", "image", "video"]}
+        self.run_node()
+        self.assertIn("input_video", self.kinds())
+        self.stub.state["requests"].clear()
+
+        self.stub.state["modalities"] = {"big-model": ["text", "image"]}
+        self.run_node(model="big-model")
+        self.assertNotIn("input_video", self.kinds())
+        self.assertEqual(self.kinds().count("image_url"), 1 + 4)
+
+    def test_a_refused_clip_is_sent_as_frames(self):
+        self.stub.state["refuse"] = {"video"}
+        text, _, _ = self.run_node(video_mode="native")
+        self.assertEqual(text, "Hello world")
+        self.assertIn("input_video", self.kinds(0))
+        self.assertNotIn("input_video", self.kinds(1))
+        self.assertEqual(self.kinds(1).count("image_url"), 1 + 4)
+
+    def test_frames_without_sound_asks_the_server_nothing(self):
+        import torch
+
+        remote.LlamaServerLLM().generate(
+            base_url=self.stub.url, model="stub-model", system="", prompt="go",
+            thinking="auto", output="text", max_tokens=8, temperature=0.0, top_p=1.0,
+            seed=0, timeout=10, video=torch.rand((10, 8, 8, 3)), video_mode="frames",
+            video_frames=2, image_max_size=32)
+        self.assertEqual(self.requests_to("/v1/models"), [])
+
+
+@unittest.skipUnless(HAVE_IMAGING, "Pillow, numpy and torch are required")
+class TestTheMp4(unittest.TestCase):
+    def test_it_keeps_the_clips_length_at_a_rate_the_server_can_thin(self):
+        import io
+
+        import av
+        import torch
+
+        from comfyllama.images import video_to_mp4
+
+        # Two seconds at 24 fps, thinned to 12 — never below the rate the
+        # server samples at, or it would repeat frames to make up the count.
+        data = video_to_mp4(torch.rand((48, 20, 30, 3)), fps=24, max_size=0)
+        with av.open(io.BytesIO(data)) as container:
+            stream = container.streams.video[0]
+            frames = list(container.decode(stream))
+            self.assertEqual(len(frames), 24)
+            self.assertEqual((stream.width, stream.height), (30, 20))
+            last = frames[-1]
+            seconds = float(last.pts * stream.time_base) + 1 / float(stream.average_rate)
+            self.assertAlmostEqual(seconds, 2.0, places=1)

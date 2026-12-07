@@ -47,6 +47,73 @@ def _chat(connection, conversation, thinking, max_tokens, temperature, top_p, se
     return text, combine(reasoning_field, thought)
 
 
+#: What llama-server says when a request carries something its model cannot
+#: take — matched to step back rather than fail the graph.
+NO_AUDIO = "audio input is not supported"
+NO_VIDEO = "video input is not supported"
+
+
+def media_chat(server, system, prompt, history, *, image=None, video=None, audio=None,
+               references=None, video_mode="auto", video_frames=8, max_size=1024,
+               quality=90, thinking="auto", max_tokens=512, temperature=0.7,
+               top_p=0.95, seed=-1, sampling=None, grammar=None, model=""):
+    """One chat turn with media, sent the way this server's model can take it.
+
+    Two decisions are made here rather than left to the person wiring the
+    graph, because both depend on the model behind the server and a router can
+    put a different one behind every node:
+
+    - **Sound** goes only to a model that can hear. The reference bundle
+      carries every clip's soundtrack, and llama-server refuses the whole
+      request when its model cannot take audio — so a picker with one silent
+      reference and one with sound used to fail on the second. Left out when
+      the server says the model takes no audio, and dropped and retried if it
+      refuses anyway.
+    - **Video** goes as the clip itself when ``video_mode`` asks for it (or,
+      on ``auto``, when the server says the model takes video), and as frames
+      otherwise. A server that refuses the clip gets the frames instead.
+
+    Returns ``(text, thinking, conversation)``.
+    """
+    has_video = video is not None or any(
+        (r or {}).get("kind") == "video" for r in (references or []))
+    has_audio = audio is not None or any(
+        (r or {}).get("kind") == "audio" or (r or {}).get("audio") is not None
+        for r in (references or []))
+
+    takes = None
+    if has_audio or (has_video and video_mode != "frames"):
+        takes = server.input_modalities(server.resolve_model(model))
+    native = has_video and (video_mode == "native"
+                            or (video_mode == "auto" and takes is not None and "video" in takes))
+    with_audio = not (has_audio and takes is not None and "audio" not in takes)
+    if has_audio and not with_audio:
+        print("[comfyllama] This model takes no audio; the sound is left out.")
+
+    for _ in range(3):
+        content = user_content(prompt, image, video=video, audio=audio,
+                               references=references, video_frames=video_frames,
+                               max_size=max_size, quality=quality,
+                               native_video=native, with_audio=with_audio)
+        conversation = _messages(system, prompt, history, content=content)
+        try:
+            text, thought = _chat(server, conversation, thinking, max_tokens, temperature,
+                                  top_p, seed, sampling, grammar, model)
+            return text, thought, conversation
+        except LlamaServerError as error:
+            message = str(error).lower()
+            if native and NO_VIDEO in message:
+                print("[comfyllama] The server took no clip; sending frames instead.")
+                native = False
+                continue
+            if with_audio and has_audio and NO_AUDIO in message:
+                print("[comfyllama] The server took no audio; sending without the sound.")
+                with_audio = False
+                continue
+            raise
+    raise LlamaServerError("llama-server refused the media in every form it was offered.")
+
+
 class LlamaServerConnect:
     """Points the other server nodes at a ``llama-server`` endpoint."""
 
@@ -175,13 +242,14 @@ class LlamaServerChat:
                  top_p, seed, model="", messages=None, sampling=None, grammar=None,
                  use_image=True, image=None, image_max_size=1024, image_quality=90,
                  **kwargs):
-        content = user_content(prompt, active_image(image, use_image, kwargs),
-                               **active_media(kwargs),
-                               video_frames=kwargs.get("video_frames", 8),
-                               max_size=image_max_size, quality=image_quality)
-        conversation = _messages(system, prompt, messages, content=content)
-        text, thought = _chat(server, conversation, thinking, max_tokens, temperature,
-                              top_p, seed, sampling, grammar, model)
+        text, thought, conversation = media_chat(
+            server, system, prompt, messages,
+            image=active_image(image, use_image, kwargs), **active_media(kwargs),
+            video_mode=kwargs.get("video_mode", "auto"),
+            video_frames=kwargs.get("video_frames", 8), max_size=image_max_size,
+            quality=image_quality, thinking=thinking, max_tokens=max_tokens,
+            temperature=temperature, top_p=top_p, seed=seed, sampling=sampling,
+            grammar=grammar, model=model)
         # The chain of thought is not fed back into the next turn.
         history = conversation + [{"role": "assistant", "content": text}]
         return (text, thought, history)
@@ -240,12 +308,13 @@ class LlamaServerVisionChat:
     def generate(self, server, image, system, prompt, thinking, max_tokens, temperature,
                  top_p, seed, image_max_size=1024, image_quality=90, model="",
                  messages=None, sampling=None, grammar=None, **kwargs):
-        content = user_content(prompt, image, **active_media(kwargs),
-                               video_frames=kwargs.get("video_frames", 8),
-                               max_size=image_max_size, quality=image_quality)
-        conversation = _messages(system, prompt, messages, content=content)
-        text, thought = _chat(server, conversation, thinking, max_tokens, temperature,
-                              top_p, seed, sampling, grammar, model)
+        text, thought, conversation = media_chat(
+            server, system, prompt, messages, image=image, **active_media(kwargs),
+            video_mode=kwargs.get("video_mode", "auto"),
+            video_frames=kwargs.get("video_frames", 8), max_size=image_max_size,
+            quality=image_quality, thinking=thinking, max_tokens=max_tokens,
+            temperature=temperature, top_p=top_p, seed=seed, sampling=sampling,
+            grammar=grammar, model=model)
         history = conversation + [{"role": "assistant", "content": text}]
         return (text, thought, history)
 
@@ -490,13 +559,13 @@ class LlamaServerLLM:
                                            timeout=timeout, model=model)
         # On a shared connection the model widget is this node's own choice.
         override = model if server is not None else ""
-        content = user_content(prompt, active_image(image, use_image, kwargs),
-                               **active_media(kwargs),
-                               video_frames=kwargs.get("video_frames", 8),
-                               max_size=image_max_size, quality=image_quality)
-        conversation = _messages(system, prompt, messages, content=content)
-        text, thought = _chat(connection, conversation, thinking, max_tokens,
-                              temperature, top_p, seed, sampling,
-                              grammar or output_grammar(output, schema), override)
+        text, thought, conversation = media_chat(
+            connection, system, prompt, messages,
+            image=active_image(image, use_image, kwargs), **active_media(kwargs),
+            video_mode=kwargs.get("video_mode", "auto"),
+            video_frames=kwargs.get("video_frames", 8), max_size=image_max_size,
+            quality=image_quality, thinking=thinking, max_tokens=max_tokens,
+            temperature=temperature, top_p=top_p, seed=seed, sampling=sampling,
+            grammar=grammar or output_grammar(output, schema), model=override)
         history = conversation + [{"role": "assistant", "content": text}]
         return (text, thought, history)

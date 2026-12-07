@@ -386,7 +386,7 @@ class MiniMaxH3ReferencePicker:
         print(f"[comfyllama] MiniMax H3 reference picker: {filled} slot(s) filled")
 
         # Everything above in one bundle, for a chat node writing the prompt.
-        references = bundle(pictures, videos, soundtracks, audios, names)
+        references = bundle(pictures, videos, soundtracks, audios, names, fps=video_fps)
 
         return (*pictures, *videos, *soundtracks, *audios, references)
 

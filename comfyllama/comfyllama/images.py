@@ -123,6 +123,72 @@ def video_to_content(video, *, frames: int = 8, max_size: int = 1024,
     ]
 
 
+#: The rate a clip is assumed to play at when nothing says otherwise. The
+#: reference picker resamples to 24, and so does nearly every video model.
+DEFAULT_CLIP_FPS = 24.0
+
+
+#: The fastest a native clip is written. llama-server samples it again at its
+#: own ``--video-fps`` (4 by default, or the model's recommended rate), so
+#: this only needs to stay above that: below it, the server repeats frames to
+#: make up the count, which costs context for nothing.
+NATIVE_MAX_FPS = 12.0
+
+
+def video_to_mp4(video, *, fps: float = DEFAULT_CLIP_FPS, max_size: int = 1024,
+                 max_fps: float = NATIVE_MAX_FPS) -> bytes:
+    """A clip as a small MP4 that llama-server can decode itself.
+
+    The server decides how many frames to look at — duration times its own
+    target rate, timestamps in between — so the clip keeps its real length and
+    goes at its own rate, thinned evenly to ``max_fps`` and scaled to
+    ``max_size`` so the upload stays small.
+
+    MPEG-4 Part 2 rather than H.264: every FFmpeg build decodes it and every
+    PyAV build can write it, which is not true of the patented codec.
+    """
+    import av
+    from fractions import Fraction
+
+    fps = fps if fps > 0 else DEFAULT_CLIP_FPS
+    total = _frame_count(video)
+    seconds = max(total / fps, 1e-3)
+    keep = max(1, min(total, int(round(seconds * min(fps, max_fps)))))
+    pictures = [_resize(frame, max_size) for frame in sample_frames(video, keep)]
+    if not pictures:
+        raise ValueError("The clip has no frames.")
+
+    # yuv420p wants even dimensions.
+    width, height = pictures[0].size
+    width, height = max(2, width - width % 2), max(2, height - height % 2)
+    rate = Fraction(len(pictures) / seconds).limit_denominator(1000) or Fraction(1, 1000)
+
+    buffer = io.BytesIO()
+    with av.open(buffer, mode="w", format="mp4") as container:
+        stream = container.add_stream("mpeg4", rate=rate)
+        stream.width, stream.height = width, height
+        stream.pix_fmt = "yuv420p"
+        stream.bit_rate = 4_000_000
+        for picture in pictures:
+            if picture.size != (width, height):
+                picture = picture.resize((width, height))
+            frame = av.VideoFrame.from_image(picture.convert("RGB"))
+            for packet in stream.encode(frame):
+                container.mux(packet)
+        for packet in stream.encode():
+            container.mux(packet)
+    return buffer.getvalue()
+
+
+def video_to_native_content(video, *, fps: float = DEFAULT_CLIP_FPS,
+                            max_size: int = 1024) -> List[Dict[str, Any]]:
+    """The ``input_video`` content part: the clip itself, for the server to decode."""
+    data = base64.b64encode(video_to_mp4(video, fps=fps,
+                                         max_size=max_size)).decode("ascii")
+    return [{"type": "input_video",
+             "input_video": {"data": f"data:video/mp4;base64,{data}"}}]
+
+
 def audio_to_wav(audio) -> bytes:
     """ComfyUI's ``AUDIO`` as a WAV file, in memory.
 

@@ -30,7 +30,8 @@ REFERENCES_TYPE = "LLAMA_REFERENCES"
 
 
 def bundle(pictures: Sequence[Any], videos: Sequence[Any], soundtracks: Sequence[Any],
-           audios: Sequence[Any], names: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
+           audios: Sequence[Any], names: Optional[Dict[str, str]] = None,
+           fps: Optional[float] = None) -> List[Dict[str, Any]]:
     """The live slots as labelled references, in H3's order.
 
     ``names`` maps a slot (``picture_1``, ``video_2``…) to the file it came
@@ -57,6 +58,9 @@ def bundle(pictures: Sequence[Any], videos: Sequence[Any], soundtracks: Sequence
             "name": _display_name(names.get(f"{key}_{slot.index}", "")),
             "value": slot.value,
         }
+        if slot.kind == "video" and fps:
+            # How fast the clip plays, so a native video keeps its real length.
+            entry["fps"] = float(fps)
         if slot.kind == "video" and slot.audio is not None:
             entry["audio"] = slot.audio
             entry["audio_label"] = f"<Audio {_soundtrack_ordinal(slots, slot)}>"
@@ -74,9 +78,16 @@ def _display_name(value: str) -> str:
 
 def references_to_content(references: Optional[Sequence[Dict[str, Any]]], *,
                           frames: int = 8, max_size: int = 1024,
-                          quality: int = 90) -> List[Dict[str, Any]]:
-    """The bundle as chat content parts, each piece introduced by its label."""
-    from .images import audio_to_content, images_to_content, video_to_content
+                          quality: int = 90, native_video: bool = False,
+                          with_audio: bool = True) -> List[Dict[str, Any]]:
+    """The bundle as chat content parts, each piece introduced by its label.
+
+    ``native_video`` sends each clip as a clip for the server to decode rather
+    than as frames; ``with_audio`` False leaves every sound out — soundtracks
+    and standalone sounds alike — for a model that cannot hear.
+    """
+    from .images import (DEFAULT_CLIP_FPS, audio_to_content, images_to_content,
+                         video_to_content, video_to_native_content)
 
     if not references:
         return []
@@ -98,16 +109,22 @@ def references_to_content(references: Optional[Sequence[Dict[str, Any]]], *,
             parts.append({"type": "text", "text": f"{named}:"})
             parts.extend(images_to_content(value, max_size=max_size, quality=quality))
         elif kind == "video":
-            parts.append({"type": "text",
-                          "text": f"{named}, a clip — frames in order, start to end:"})
-            parts.extend(video_to_content(value, frames=frames, max_size=max_size,
-                                          quality=quality))
-            if reference.get("audio") is not None:
+            if native_video:
+                parts.append({"type": "text", "text": f"{named}, a clip:"})
+                parts.extend(video_to_native_content(
+                    value, max_size=max_size,
+                    fps=float(reference.get("fps") or DEFAULT_CLIP_FPS)))
+            else:
+                parts.append({"type": "text",
+                              "text": f"{named}, a clip — frames in order, start to end:"})
+                parts.extend(video_to_content(value, frames=frames, max_size=max_size,
+                                              quality=quality))
+            if with_audio and reference.get("audio") is not None:
                 parts.append({"type": "text",
                               "text": f"{reference.get('audio_label', '')}: the "
                                       f"soundtrack of {label}:"})
                 parts.extend(audio_to_content(reference["audio"]))
-        elif kind == "audio":
+        elif kind == "audio" and with_audio:
             parts.append({"type": "text", "text": f"{named}, a sound:"})
             parts.extend(audio_to_content(value))
     return parts if len(parts) > 1 else []

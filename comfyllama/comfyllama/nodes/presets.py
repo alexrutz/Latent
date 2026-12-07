@@ -18,8 +18,8 @@ from ..backend import decode_escapes
 from .common import (CATEGORY_SERVER, active_image, active_media,
                      generation_inputs, image_inputs, is_changed_for_seed,
                      media_inputs, media_switches, thinking_input)
-from .generation import _messages, user_content
-from .remote import _chat, model_input
+
+from .remote import media_chat, model_input
 
 MAX_SLOTS = 6
 
@@ -264,13 +264,13 @@ class LlamaServerPresetChat:
         # `slots` is this node's catch-all, and the media controls arrive in it
         # alongside the preset names. `slot_names` reads only `name_*`, so they
         # pass through without being mistaken for a preset.
-        content = user_content(full_prompt, active_image(image, use_image, slots),
-                               **active_media(slots),
-                               video_frames=slots.get("video_frames", 8),
-                               max_size=image_max_size, quality=image_quality)
-        conversation = _messages(system, full_prompt, None, content=content)
         # Each preset may name its own model, which is the point of a router.
-        text, thought = _chat(server, conversation, thinking, max_tokens, temperature,
-                              top_p, seed, sampling, grammar,
-                              str(slots.get(f"model_{index}") or ""))
+        text, thought, _ = media_chat(
+            server, system, full_prompt, None,
+            image=active_image(image, use_image, slots), **active_media(slots),
+            video_mode=slots.get("video_mode", "auto"),
+            video_frames=slots.get("video_frames", 8), max_size=image_max_size,
+            quality=image_quality, thinking=thinking, max_tokens=max_tokens,
+            temperature=temperature, top_p=top_p, seed=seed, sampling=sampling,
+            grammar=grammar, model=str(slots.get(f"model_{index}") or ""))
         return (text, thought, names[index - 1])

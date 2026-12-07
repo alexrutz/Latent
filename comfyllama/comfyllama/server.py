@@ -175,6 +175,9 @@ class LlamaServer:
         self.timeout = float(timeout)
         self.model = (model or "").strip()
         self._model_list: Optional[List[str]] = None
+        # What each model takes besides text, as the server reports it; None
+        # where it reports nothing. See `input_modalities`.
+        self._modalities: Dict[str, Optional[set]] = {}
 
         if not (username or password):
             # Credentials typed straight into the URL count as basic auth.
@@ -319,6 +322,44 @@ class LlamaServer:
             except LlamaServerError:
                 self._model_list = []
         return list(self._model_list or [])
+
+    def input_modalities(self, model: str = "") -> Optional[set]:
+        """What ``model`` takes — ``{"text", "image", "audio", "video"}`` —
+        or ``None`` when the server does not say.
+
+        llama-server lists it per model under ``architecture.input_modalities``
+        in ``/v1/models``, and as ``modalities`` in ``/props``. A router fills
+        the list from the model file before it has loaded the model and only
+        learns about video once it has, so "no video" from a router is not
+        proof; callers treat a missing ``video`` as "try frames".
+        """
+        key = (model or "").strip()
+        if key in self._modalities:
+            return self._modalities[key]
+
+        found: Optional[set] = None
+        try:
+            payload = self.request("/v1/models", method="GET") or {}
+            entries = [entry for entry in payload.get("data", []) if isinstance(entry, dict)]
+            self._model_list = [str(e.get("id")) for e in entries if e.get("id")]
+            entry = next((e for e in entries if key and str(e.get("id")) == key), None)
+            if entry is None and len(entries) == 1:
+                entry = entries[0]
+            listed = ((entry or {}).get("architecture") or {}).get("input_modalities")
+            if isinstance(listed, list):
+                found = {str(item) for item in listed}
+        except LlamaServerError:
+            pass
+        if found is None:
+            try:
+                reported = self.props().get("modalities")
+                if isinstance(reported, dict):
+                    found = {"text"} | {("image" if name == "vision" else str(name))
+                                        for name, on in reported.items() if on}
+            except LlamaServerError:
+                pass
+        self._modalities[key] = found
+        return found
 
     def resolve_model(self, override: str = "") -> str:
         """The model name to send with a request.

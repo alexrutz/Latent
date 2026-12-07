@@ -256,6 +256,28 @@ How many frames of each clip are sent is the chat node's `video_frames`;
 needs to take pictures, and audio for the sounds (llama-server with the
 matching `--mmproj`).
 
+### Sound and video the model cannot take
+
+Every chat node that talks to llama-server asks it what the model takes
+(`architecture.input_modalities` in `/v1/models`, or `modalities` in `/props`):
+
+- **Sound** — soundtracks, standalone sounds, the `audio` socket — is left out
+  for a model that cannot hear, instead of the whole request being refused. If
+  the server does not say and then refuses it ("audio input is not
+  supported"), the turn is sent again without the sound.
+- **Video** goes one of two ways, chosen with `video_mode`:
+  - `frames` — `video_frames` evenly spaced frames as pictures. Works with any
+    vision model.
+  - `native` — the clip itself, as an MP4, for llama-server to decode (needs a
+    recent build with video, ffmpeg on the server machine, and a model whose
+    projector takes video). The server picks the frames itself — clip length ×
+    its `--video-fps` (default 4), or the model's own rate — and puts
+    timestamps between them, which is what video models are trained on. So
+    native costs more context on long clips: start the server with
+    `--video-fps 1` or `2` for 10–15 s references.
+  - `auto` (default) — native when the server says the model takes video,
+    frames otherwise. A refused clip is always resent as frames.
+
 ### How long a reference clip is
 
 **Reference Video Duration (MiniMax H3)** takes a picker's `video_N` output and

@@ -15,7 +15,8 @@ from .common import (CATEGORY, CATEGORY_ADVANCED, active_image, active_media,
 
 def user_content(prompt: str, image=None, *, video=None, audio=None,
                  references=None, video_frames: int = 8, max_size: int = 1024,
-                 quality: int = 90):
+                 quality: int = 90, native_video: bool = False,
+                 with_audio: bool = True):
     """The user turn's content.
 
     ``None`` when nothing was connected, which leaves the turn as plain text;
@@ -32,15 +33,21 @@ def user_content(prompt: str, image=None, *, video=None, audio=None,
     # A reference bundle first, each piece under its label, then anything wired
     # to the node's own sockets.
     parts: List[Dict[str, Any]] = references_to_content(
-        references, frames=video_frames, max_size=max_size, quality=quality)
+        references, frames=video_frames, max_size=max_size, quality=quality,
+        native_video=native_video, with_audio=with_audio)
     # One picture (or batch), or several from the extra inputs, in order.
     for picture in image if isinstance(image, list) else [image]:
         if picture is not None:
             parts.extend(images_to_content(picture, max_size=max_size, quality=quality))
     if video is not None:
-        parts.extend(video_to_content(video, frames=video_frames,
-                                      max_size=max_size, quality=quality))
-    if audio is not None:
+        if native_video:
+            from ..images import video_to_native_content
+
+            parts.extend(video_to_native_content(video, max_size=max_size))
+        else:
+            parts.extend(video_to_content(video, frames=video_frames,
+                                          max_size=max_size, quality=quality))
+    if audio is not None and with_audio:
         parts.extend(audio_to_content(audio))
 
     if not parts:
