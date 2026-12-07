@@ -54,6 +54,30 @@ describe("dials chosen in ComfyUI's App Mode", () => {
     expect(main.slice(0, 3).map((f) => f.pinned)).toEqual([0, 1, 2]);
   });
 
+  it('are the whole main form: everything else waits in Advanced, in its sections', () => {
+    const main = schema.fields.filter((f) => f.group === 'main' && !f.hidden);
+    expect(main.map((f) => f.id)).toEqual(['5.cfg', '4.width', '5.steps']);
+    const prompt = schema.fields.find((f) => f.id === '2.text')!;
+    expect(prompt).toMatchObject({ group: 'advanced', section: { title: 'Prompts' } });
+  });
+
+  it('follow a dial promoted the older way, through proxyWidgets', () => {
+    const ui = JSON.parse(JSON.stringify(subgraphVideoUi)) as UiWorkflow;
+    const node = ui.nodes.find((candidate) => candidate.id === 10)!;
+    node.properties = { proxyWidgets: [['101', 'steps']] };
+    ui.extra = { linearData: { inputs: [[10, 'steps']] } };
+    const graph = uiToApiWorkflow(ui, objectInfoFixture);
+    expect(graph['10:101']!._meta?.pinned).toEqual({ steps: 0 });
+  });
+
+  it('pin the constant a wired dial takes its value from', () => {
+    const ui = JSON.parse(JSON.stringify(subgraphVideoUi)) as UiWorkflow;
+    // The sampler's denoise inside the subgraph is wired from "Denoise strength".
+    ui.extra = { linearData: { inputs: [[10, 'denoise']] } };
+    const graph = uiToApiWorkflow(ui, objectInfoFixture);
+    expect(graph['2']!._meta?.pinned).toEqual({ value: 0 });
+  });
+
   it('come out of Advanced to do it', () => {
     const cfg = schema.fields.find((f) => f.id === '5.cfg')!;
     expect(cfg.group).toBe('main');

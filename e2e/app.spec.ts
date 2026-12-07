@@ -9626,27 +9626,33 @@ test.describe('a form arranged in ComfyUI', () => {
     await resetState();
   });
 
-  test('pins the App Mode dials and sections the main form by group', async ({ page }) => {
+  test('makes the App Mode dials the main form, and sections the rest', async ({ page }) => {
     await withApi((ctx) =>
       ctx.post('/api/workflows', { data: { name: 'Grouped canvas', graph: groupedCanvasUi } }),
     );
     await open(page, '/');
 
-    // The three chosen dials, first and in order, before any section.
+    // The three chosen dials, in order — and nothing else on the main form.
     const main = page.locator('main');
     const top = async (locator: ReturnType<Page['locator']>) =>
       (await locator.first().boundingBox())!.y;
     const cfg = await top(main.getByRole('button', { name: /^CFG/ }));
     const width = await top(main.getByRole('button', { name: /^Width/ }));
     const steps = await top(main.getByRole('button', { name: /^Steps/ }));
-    const headings = main.getByTestId('main-section');
     expect(cfg).toBeLessThanOrEqual(width);
     expect(width).toBeLessThanOrEqual(steps);
-    expect(steps).toBeLessThan(await top(headings));
+    await expect(main.getByPlaceholder('Describe the image…')).toHaveCount(0);
+    await expect(main.getByTestId('main-section')).toHaveCount(0);
+    await page.screenshot({ path: 'test-results/form-app-mode.png' });
 
-    // Then the rest of the main form under its groups, in canvas order.
-    await expect(headings).toHaveText(['Models', 'Size', 'Prompts', 'Negative', 'Other']);
-    await page.screenshot({ path: 'test-results/form-sections.png' });
+    // The rest waits in Advanced, under the groups, in canvas order.
+    await page.getByRole('button', { name: /^Advanced/ }).click();
+    const sections = page.getByRole('dialog', { name: 'Advanced' }).getByTestId('form-section');
+    await expect(sections).toHaveCount(5);
+    const titles = await sections.evaluateAll((all) =>
+      all.map((one) => one.getAttribute('aria-label')),
+    );
+    expect(titles).toEqual(['Models', 'Size', 'Prompts', 'Negative', 'Other']);
   });
 
   test('lays Advanced out by group, with chips to jump and sections to fold', async ({ page }) => {

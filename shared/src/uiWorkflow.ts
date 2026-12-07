@@ -515,9 +515,26 @@ function pinAppInputs(
   const entries = ui.extra?.linearData?.inputs;
   if (!Array.isArray(entries)) return;
 
-  const pin = (nodeId: string, input: string, at: number) => {
+  const pin = (nodeId: string, input: string, at: number, depth = 0): void => {
     const node = api[nodeId];
-    if (!node || !(input in (node.inputs ?? {}))) return;
+    const value = node?.inputs?.[input];
+    if (!node || value === undefined) return;
+    /*
+     * A dial wired from a constant — a Primitive Float, an INT Constant — is
+     * set on that constant, so that is what gets pinned: the value the dial
+     * shows lives there.
+     */
+    if (Array.isArray(value) && typeof value[0] === 'string') {
+      const source = api[value[0]];
+      const own =
+        source &&
+        Object.keys(source.inputs ?? {}).find((name) => {
+          const candidate = source.inputs[name];
+          return !Array.isArray(candidate);
+        });
+      if (own && depth < 4) pin(value[0], own, at, depth + 1);
+      return;
+    }
     const pinned = { ...(node._meta?.pinned ?? {}) };
     if (pinned[input] === undefined) pinned[input] = at;
     node._meta = { ...(node._meta ?? {}), pinned };
@@ -555,7 +572,36 @@ function pinAppInputs(
   const onCanvas = (nodeId: number, name: string): [string, string][] => {
     const node = root.nodes.get(nodeId);
     if (!node) return [];
-    if (insides.has(String(nodeId))) return through('', node, name);
+    if (insides.has(String(nodeId))) {
+      const handed = through('', node, name);
+      if (handed.length > 0) return handed;
+      /*
+       * Promoted the older way: `properties.proxyWidgets` on the subgraph
+       * node lists `[inner node, widget]` pairs, and the dial is that widget
+       * on that node inside.
+       */
+      const proxies = node.properties?.proxyWidgets;
+      if (Array.isArray(proxies)) {
+        return proxies
+          .filter((proxy): proxy is [unknown, string] => Array.isArray(proxy) && proxy[1] === name)
+          .map((proxy): [string, string] => [`${nodeId}:${String(proxy[0])}`, name]);
+      }
+      return [];
+    }
+    /*
+     * A Primitive node is the editor's way of typing one value into other
+     * nodes' widgets, and is not converted: its dial is the widgets it feeds.
+     */
+    if (node.type === 'PrimitiveNode') {
+      const fed: [string, string][] = [];
+      for (const link of root.links.values()) {
+        if (link.origin !== nodeId) continue;
+        const target = root.nodes.get(link.target);
+        const input = target?.inputs?.[link.targetSlot];
+        if (target && input) fed.push(...onCanvas(target.id, input.widget?.name ?? input.name));
+      }
+      return fed;
+    }
     return [[String(nodeId), name]];
   };
 

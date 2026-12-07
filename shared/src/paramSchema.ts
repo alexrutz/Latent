@@ -1032,11 +1032,29 @@ export function buildParamSchema(workflow: ApiWorkflow, objectInfo: ObjectInfo =
    * below turns it back into an integer.
    */
   /*
+   * App Mode is the whole main form, not just its top.
+   *
+   * Choosing inputs in ComfyUI's App Mode is saying "these are the dials", and
+   * App Mode itself shows nothing else — so neither does the form: everything
+   * not chosen goes to Advanced, where it stays reachable, in the sections
+   * the canvas has. The form editor can still bring any of it back.
+   */
+  const appMode = fields.some((field) => field.pinned !== undefined);
+  if (appMode) {
+    for (const field of fields) {
+      if (field.pinned !== undefined || field.group !== 'main') continue;
+      field.group = 'advanced';
+      field.order = fields.length + field.order;
+    }
+  }
+
+  /*
    * A prompt is never behind the scenes. A workflow whose only prompt box is
    * inside a subgraph its author did not put out front still needs one on the
-   * form — so with no prompt left there, the ones inside come back.
+   * form — so with no prompt left there, the ones inside come back. Not in
+   * App Mode, where leaving the prompt out was a choice.
    */
-  if (!fields.some((field) => field.role === 'prompt' && field.group === 'main')) {
+  if (!appMode && !fields.some((field) => field.role === 'prompt' && field.group === 'main')) {
     for (const field of fields) {
       if (field.role === 'prompt' || field.role === 'negative_prompt') {
         field.group = 'main';
