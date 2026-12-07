@@ -7066,9 +7066,26 @@ test.describe('uploading a reference clip', () => {
   test('asks the phone for a video in a video slot, and uploads it as it is', async ({ page }) => {
     await open(page, '/');
     const slot = page.getByTestId('image-drop').filter({ hasText: 'Video 1' });
-    // The fixture's slot already holds a clip, shown by name with its icon.
+    // The fixture's slot already holds a clip, shown by name and by a still
+    // from it, so two clips can be told apart.
     await expect(slot.getByText('clip.mp4', { exact: true })).toBeVisible();
     await expect(slot.getByRole('button', { name: 'Replace' })).toBeVisible();
+    await expect(slot.getByTestId('slot-preview')).toHaveAttribute(
+      'src',
+      /\/api\/browse\/thumb\?.*clip\.mp4/,
+    );
+
+    // And the folder browser shows clips as tiles with a still and a name.
+    await slot.getByRole('button', { name: 'Browse folders' }).click();
+    const browser = page.getByRole('dialog', { name: 'Pick a video' });
+    const tile = browser.getByRole('button', { name: /a-clip\.webm/ });
+    await expect(tile.locator('img')).toHaveAttribute(
+      'src',
+      /\/api\/browse\/thumb\?.*a-clip\.webm/,
+    );
+    await expect(tile).toContainText('a-clip.webm');
+    await page.screenshot({ path: 'test-results/112-video-tiles.png' });
+    await browser.getByRole('button', { name: 'Cancel' }).click();
     // The phone's chooser is told to offer videos.
     await expect(slot.locator('input[type="file"]')).toHaveAttribute(
       'accept',

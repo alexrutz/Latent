@@ -301,13 +301,25 @@ export function ImageField({
   };
   /** Only the last segment is a name when the value is a path. */
   const filename = browsesFolders ? (stored.split('/').pop() ?? '') : stored;
-  // A clip or a sound shows its icon: there is no still of it to show.
+  /*
+   * A still of what is loaded. A picture shows itself; a clip shows a frame
+   * from a little way in — taken by the folder browser for a clip picked from
+   * a folder, and by the browser's own video element for one uploaded to
+   * ComfyUI — so two reference clips can be told apart without playing
+   * either. A sound has nothing to show and keeps its icon.
+   */
   const preview =
-    !stored || kind !== 'image'
+    !stored || kind === 'audio'
       ? ''
       : browsesFolders
         ? browseThumbUrl(stored)
-        : imageUrl({ filename: stored, subfolder: '', type: 'input' });
+        : kind === 'video'
+          ? ''
+          : imageUrl({ filename: stored, subfolder: '', type: 'input' });
+  const clipFrame =
+    stored && kind === 'video' && !browsesFolders
+      ? `${imageUrl({ filename: stored, subfolder: '', type: 'input' })}#t=0.5`
+      : '';
   const [open, setOpen] = useState(() => localStorage.getItem(foldKey(field.id)) !== 'closed');
 
   useEffect(() => {
@@ -496,7 +508,7 @@ export function ImageField({
       <div className={cn('flex items-center gap-3', !open && 'hidden')}>
         <div
           className={cn(
-            'size-20 shrink-0 overflow-hidden rounded-xl border border-line bg-surface-2',
+            'relative size-20 shrink-0 overflow-hidden rounded-xl border border-line bg-surface-2',
             bypass?.on && 'opacity-40',
           )}
         >
@@ -504,16 +516,35 @@ export function ImageField({
             <img
               src={preview}
               alt=""
+              data-testid="slot-preview"
               className="size-full object-cover"
               // A stale filename (input dir cleared) shouldn't show a broken icon.
               onError={(event) => {
                 event.currentTarget.style.visibility = 'hidden';
               }}
             />
+          ) : clipFrame ? (
+            <video
+              src={clipFrame}
+              data-testid="slot-preview"
+              muted
+              playsInline
+              preload="metadata"
+              className="pointer-events-none size-full object-cover"
+            />
           ) : (
             <div className="grid size-full place-items-center text-2xl opacity-30">
               {kind === 'video' ? '🎬' : kind === 'audio' ? '🎵' : '🖼'}
             </div>
+          )}
+          {/* Marked as a clip, so its still is not mistaken for a picture. */}
+          {kind === 'video' && (preview || clipFrame) && (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute bottom-1 left-1 rounded bg-black/60 px-1 text-[10px] text-white"
+            >
+              ▶
+            </span>
           )}
         </div>
 

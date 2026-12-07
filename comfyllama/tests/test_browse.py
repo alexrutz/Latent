@@ -658,3 +658,37 @@ class TestFirstFrameAsPicture(BrowseTestCase):
 
     def test_no_video_no_picture(self):
         self.assertIsNone(self.pick()[0])
+
+
+@unittest.skipUnless(CAN_DECODE, "Pillow, numpy and torch are required")
+class TestVideoThumbnails(BrowseTestCase):
+    """A clip gets a still for its tile, so two clips can be told apart."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        from comfyllama import browse_api
+
+        browse_api._cache.clear()
+
+    def test_a_clip_has_a_thumbnail_taken_a_little_way_in(self):
+        import io
+
+        from PIL import Image
+
+        from comfyllama.browse_api import thumbnail
+
+        # Frame n is grey level n: the still should not be the first, black one.
+        write_clip(os.path.join(self.root, "walk.mp4"), seconds=2.0, fps=24, size=32)
+        data = thumbnail(self.key, "walk.mp4")
+        with Image.open(io.BytesIO(data)) as picture:
+            self.assertEqual(picture.format, "WEBP")
+            level = picture.convert("L").getpixel((16, 16))
+        self.assertGreater(level, 2)
+        self.assertLess(level, 12)
+
+    def test_a_sound_has_none(self):
+        from comfyllama.browse_api import thumbnail
+
+        self.write(self.root, "song.wav", size=30)
+        with self.assertRaises(browse.BrowseError):
+            thumbnail(self.key, "song.wav")

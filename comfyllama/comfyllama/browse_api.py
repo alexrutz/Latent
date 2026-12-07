@@ -19,8 +19,8 @@ import io
 import os
 from typing import Any, Dict, Optional, Tuple
 
-from .browse import (BrowseError, LIST_LIMIT, describe_roots, list_folder,
-                     resolve)
+from .browse import (AUDIO_EXTENSIONS, BrowseError, LIST_LIMIT, VIDEO_EXTENSIONS,
+                     describe_roots, list_folder, resolve)
 
 ROOTS_ROUTE = "/comfyllama/browse/roots"
 LIST_ROUTE = "/comfyllama/browse/list"
@@ -50,8 +50,45 @@ def _cache_key(path: str) -> Tuple[str, str]:
         return (path, "missing")
 
 
+#: How far into a clip its still is taken from: a tenth of the way, but never
+#: more than this. The very first frame is so often black — a fade in, a
+#: camera still opening — that a grid of first frames is a grid of black
+#: squares, which is the one thing a thumbnail must not be.
+STILL_SECONDS = 1.0
+
+
+def video_still(path: str):
+    """One frame of a clip, as a PIL image, for its thumbnail.
+
+    Decoded from the start rather than seeked to: a seek lands on the keyframe
+    before the target anyway, and for the second or so this reaches into a
+    clip, decoding the frames in between is cheaper than being clever.
+    """
+    import av
+
+    with av.open(path) as container:
+        if not container.streams.video:
+            raise BrowseError("That clip has no picture in it.")
+        stream = container.streams.video[0]
+        duration = float(container.duration or 0) / 1_000_000 if container.duration else 0.0
+        target = min(STILL_SECONDS, duration / 10) if duration > 0 else STILL_SECONDS
+        first = None
+        for frame in container.decode(stream):
+            if first is None:
+                first = frame
+            seconds = float(frame.pts * frame.time_base) if frame.pts is not None else 0.0
+            if seconds >= target:
+                return frame.to_image().convert("RGB")
+        if first is None:
+            raise BrowseError("That clip has no frames.")
+        return first.to_image().convert("RGB")
+
+
 def thumbnail(root_key: str, relative: str, size: int = THUMB_SIZE) -> bytes:
-    """A small WebP of one picture. Raises `BrowseError` for anything else."""
+    """A small WebP of one picture, or of a still from one clip.
+
+    Raises `BrowseError` for a sound and for anything else it cannot read.
+    """
     path = resolve(root_key, relative)
     if not os.path.isfile(path):
         raise BrowseError("That is not a file.")
@@ -63,12 +100,17 @@ def thumbnail(root_key: str, relative: str, size: int = THUMB_SIZE) -> bytes:
 
     from PIL import Image, ImageOps
 
-    with Image.open(path) as opened:
-        upright = ImageOps.exif_transpose(opened)
-        upright = upright.convert("RGB")
-        upright.thumbnail((size, size), Image.LANCZOS)
-        buffer = io.BytesIO()
-        upright.save(buffer, format="WEBP", quality=75)
+    extension = os.path.splitext(path)[1].lower()
+    if extension in AUDIO_EXTENSIONS:
+        raise BrowseError("A sound has no picture.")
+    if extension in VIDEO_EXTENSIONS and extension != ".gif":
+        upright = video_still(path)
+    else:
+        with Image.open(path) as opened:
+            upright = ImageOps.exif_transpose(opened).convert("RGB")
+    upright.thumbnail((size, size), Image.LANCZOS)
+    buffer = io.BytesIO()
+    upright.save(buffer, format="WEBP", quality=75)
     encoded = buffer.getvalue()
 
     # A plain cap rather than a real LRU: the access pattern here is scrolling

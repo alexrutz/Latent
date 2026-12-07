@@ -311,7 +311,15 @@ export function FolderImagePicker({
   };
 
   return (
-    <Sheet open={open} onClose={onClose} title="Pick a picture" closeLabel="Cancel" full>
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title={
+        kind === 'video' ? 'Pick a video' : kind === 'audio' ? 'Pick a sound' : 'Pick a picture'
+      }
+      closeLabel="Cancel"
+      full
+    >
       <div className="space-y-3">
         {/* Named, because the breadcrumb underneath repeats the root's name as
             a button too — they are the same word doing two different jobs. */}
@@ -460,7 +468,7 @@ export function FolderImagePicker({
                 {query ? 'Nothing here matches that.' : 'No pictures in this folder.'}
               </p>
             ) : (
-              <div className={cn('gap-1.5', kind === 'image' ? 'grid grid-cols-3' : 'space-y-1')}>
+              <div className={cn('gap-1.5', kind !== 'audio' ? 'grid grid-cols-3' : 'space-y-1')}>
                 {data.files.map((file) => (
                   <FileEntry
                     key={file.path}
@@ -548,7 +556,7 @@ function FileEntry({
   onTick: () => void;
   onPick: () => void;
 }) {
-  if (kind !== 'image') {
+  if (kind === 'audio') {
     return (
       <div className="flex items-center gap-1 rounded-xl border border-line pr-2">
         <button
@@ -556,7 +564,7 @@ function FileEntry({
           onClick={onPick}
           className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-sm active:bg-surface-2"
         >
-          <span aria-hidden>{kind === 'video' ? '🎞' : '🔊'}</span>
+          <span aria-hidden>🔊</span>
           <span className="min-w-0 flex-1 truncate">{name}</span>
         </button>
         {ticked !== null && <TickBox on={ticked} name={name} onClick={onTick} />}
@@ -571,7 +579,7 @@ function FileEntry({
         onClick={onPick}
         title={reference}
         className={cn(
-          'block aspect-square w-full overflow-hidden rounded-lg border bg-surface-2 active:border-accent',
+          'relative block aspect-square w-full overflow-hidden rounded-lg border bg-surface-2 active:border-accent',
           ticked ? 'border-accent ring-2 ring-accent/50' : 'border-line',
         )}
       >
@@ -586,6 +594,17 @@ function FileEntry({
             event.currentTarget.style.visibility = 'hidden';
           }}
         />
+        {/*
+          A clip is a still from a little way in, marked as a clip, with its
+          name: two takes of the same scene look alike at this size, and the
+          name is what tells them apart.
+        */}
+        {kind === 'video' && (
+          <span className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/80 to-transparent px-1 pt-3 pb-0.5 text-[10px] text-white">
+            <span aria-hidden>▶</span>
+            <span className="min-w-0 truncate">{name}</span>
+          </span>
+        )}
       </button>
       {ticked !== null && (
         <span className="absolute top-0.5 right-0.5">
@@ -701,7 +720,7 @@ function GalleryFavorites({
 
   return (
     <div className="space-y-3">
-      <div className={cn('gap-1.5', kind === 'image' ? 'grid grid-cols-3' : 'space-y-1')}>
+      <div className={cn('gap-1.5', kind !== 'audio' ? 'grid grid-cols-3' : 'space-y-1')}>
         {favorites.map((favorite) => (
           <FavoriteEntry
             key={favorite.id}
@@ -761,7 +780,7 @@ function FavoriteEntry({
   const name = favorite.title || favorite.image.filename;
   const on = ticked === null ? null : ticked.has(favorite.id);
 
-  if (kind !== 'image') {
+  if (kind === 'audio') {
     return (
       <div className="flex items-center gap-1 rounded-xl border border-line pr-2">
         <button
@@ -770,7 +789,7 @@ function FavoriteEntry({
           onClick={onPick}
           className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-sm active:bg-surface-2"
         >
-          <span aria-hidden>{kind === 'video' ? '🎞' : '🔊'}</span>
+          <span aria-hidden>🔊</span>
           <span className="min-w-0 flex-1 truncate">{name}</span>
           {busy && <Spinner className="size-4 shrink-0 text-muted" />}
         </button>
@@ -787,7 +806,7 @@ function FavoriteEntry({
         onClick={onPick}
         title={name}
         className={cn(
-          'block aspect-square w-full overflow-hidden rounded-lg border bg-surface-2 active:border-accent',
+          'relative block aspect-square w-full overflow-hidden rounded-lg border bg-surface-2 active:border-accent',
           on ? 'border-accent ring-2 ring-accent/50' : 'border-line',
         )}
       >
@@ -800,6 +819,12 @@ function FavoriteEntry({
             event.currentTarget.style.visibility = 'hidden';
           }}
         />
+        {kind === 'video' && (
+          <span className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/80 to-transparent px-1 pt-3 pb-0.5 text-[10px] text-white">
+            <span aria-hidden>▶</span>
+            <span className="min-w-0 truncate">{name}</span>
+          </span>
+        )}
       </button>
 
       {/*
