@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { BrowseListing, Favorite } from '@latent/shared';
 
 import { api, browseThumbUrl, thumbnailUrl } from '../api/client';
+import { ClipStill } from './ClipStill';
 import { useFavoritePages } from '../api/queries';
 import { BatchBar } from './BatchBar';
 import { ErrorNote, Sheet, Spinner, cn } from './ui';
@@ -583,17 +584,21 @@ function FileEntry({
           ticked ? 'border-accent ring-2 ring-accent/50' : 'border-line',
         )}
       >
-        <img
-          src={browseThumbUrl(reference)}
-          alt={name}
-          loading="lazy"
-          className="size-full object-cover"
-          onError={(event) => {
-            // A picture Pillow cannot open is a broken file, not a broken
-            // browser: leave the cell blank and carry on.
-            event.currentTarget.style.visibility = 'hidden';
-          }}
-        />
+        {kind === 'video' ? (
+          <ClipStill reference={reference} className="size-full" testId="clip-still" />
+        ) : (
+          <img
+            src={browseThumbUrl(reference)}
+            alt={name}
+            loading="lazy"
+            className="size-full object-cover"
+            onError={(event) => {
+              // A picture Pillow cannot open is a broken file, not a broken
+              // browser: leave the cell blank and carry on.
+              event.currentTarget.style.visibility = 'hidden';
+            }}
+          />
+        )}
         {/*
           A clip is a still from a little way in, marked as a clip, with its
           name: two takes of the same scene look alike at this size, and the

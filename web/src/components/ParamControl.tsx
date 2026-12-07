@@ -17,6 +17,7 @@ import { ImageEditor } from './ImageEditor';
 import { InputImagePicker } from './InputImagePicker';
 import { NumericInput } from './NumericInput';
 import { FolderImagePicker } from './FolderImagePicker';
+import { ClipStill } from './ClipStill';
 import { Button, cn, ErrorNote, Sheet, Spinner } from './ui';
 import { useDesign } from '../state/design';
 import { useFileDrop } from '../state/dropFiles';
@@ -512,7 +513,9 @@ export function ImageField({
             bypass?.on && 'opacity-40',
           )}
         >
-          {preview ? (
+          {preview && kind === 'video' && browsesFolders ? (
+            <ClipStill reference={stored} className="size-full" testId="slot-preview" />
+          ) : preview ? (
             <img
               src={preview}
               alt=""

@@ -7086,6 +7086,24 @@ test.describe('uploading a reference clip', () => {
     await expect(tile).toContainText('a-clip.webm');
     await page.screenshot({ path: 'test-results/112-video-tiles.png' });
     await browser.getByRole('button', { name: 'Cancel' }).click();
+
+    /*
+     * A ComfyUI whose comfyllama is too old to make stills answers the
+     * thumbnail with an error. The clip itself stands in: the browser shows a
+     * frame of it, fetched through /view, for ComfyUI's own folders.
+     */
+    await page.route('**/api/browse/thumb**', (route) =>
+      route.fulfill({ status: 415, body: 'That image could not be read.' }),
+    );
+    await page.reload();
+    const again = page.getByTestId('image-drop').filter({ hasText: 'Video 1' });
+    await again.getByRole('button', { name: 'Browse folders' }).click();
+    const older = page.getByRole('dialog', { name: 'Pick a video' });
+    await expect(
+      older.getByRole('button', { name: /a-clip\.webm/ }).locator('video'),
+    ).toHaveAttribute('src', /\/api\/view\?.*filename=a-clip\.webm.*type=output.*#t=0\.5$/);
+    await older.getByRole('button', { name: 'Cancel' }).click();
+    await page.unroute('**/api/browse/thumb**');
     // The phone's chooser is told to offer videos.
     await expect(slot.locator('input[type="file"]')).toHaveAttribute(
       'accept',
