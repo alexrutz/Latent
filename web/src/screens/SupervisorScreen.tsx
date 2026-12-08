@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
+  formatServiceLog,
   portOf,
   type ServiceArg,
   type ServiceConfig,
@@ -22,6 +23,7 @@ import {
   useUpdateService,
 } from '../api/queries';
 import { Toggle } from '../components/ParamControl';
+import { copyText, saveText } from '../lib/clipboard';
 import { Button, Card, cn, EmptyState, ErrorNote, Sheet, Spinner } from '../components/ui';
 
 /**
@@ -153,12 +155,7 @@ export function SupervisorScreen() {
         />
       )}
 
-      {logging && (
-        <ServiceLog
-          view={logging}
-          onClose={() => setWatching(null)}
-        />
-      )}
+      {logging && <ServiceLog view={logging} onClose={() => setWatching(null)} />}
     </div>
   );
 }
@@ -253,7 +250,8 @@ function ServiceCard({
 
       {status.restartAt !== null && (
         <p className="text-[11px] text-warn">
-          Restarting automatically in {Math.max(0, Math.round((status.restartAt - Date.now()) / 1000))}s
+          Restarting automatically in{' '}
+          {Math.max(0, Math.round((status.restartAt - Date.now()) / 1000))}s
           {status.restarts > 0 && ` · ${status.restarts} so far`}
         </p>
       )}
@@ -360,7 +358,10 @@ function ServiceSettings({
         <ErrorNote>{error}</ErrorNote>
 
         <section className="space-y-2">
-          <Field label="Name" hint="What you call it. Two ComfyUIs on two cards want telling apart.">
+          <Field
+            label="Name"
+            hint="What you call it. Two ComfyUIs on two cards want telling apart."
+          >
             <TextInput value={config.name} onCommit={(name) => patch({ name })} />
           </Field>
 
@@ -546,8 +547,7 @@ function ServiceSettings({
             {confirmDelete ? 'Really remove it?' : 'Remove this service'}
           </Button>
           <p className="text-[11px] text-muted">
-            It is stopped first. Nothing it produced is touched — this only forgets how to start
-            it.
+            It is stopped first. Nothing it produced is touched — this only forgets how to start it.
           </p>
         </section>
       </div>
@@ -848,9 +848,7 @@ function ModelFilePicker({
           </div>
         )}
 
-        <ErrorNote>
-          {files.error instanceof Error ? files.error.message : null}
-        </ErrorNote>
+        <ErrorNote>{files.error instanceof Error ? files.error.message : null}</ErrorNote>
 
         {files.data && files.data.files.length > 0 && (
           <input
@@ -925,6 +923,23 @@ function ServiceLog({ view, onClose }: { view: ServiceView; onClose: () => void 
   const seq = useRef(0);
   const box = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  /*
+   * Everything this view holds, as text: the colours that say which stream a
+   * line came from do not survive a paste, so the stream is written out.
+   */
+  const asText = () => formatServiceLog(view.config.name, lines);
+  const copy = async () => {
+    const ok = await copyText(asText());
+    setCopied(ok ? `Copied ${lines.length} lines.` : 'Could not copy here. Save it instead.');
+    window.setTimeout(() => setCopied(null), 3_000);
+  };
+  const save = () => {
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    const slug = view.config.name.replace(/[^\w.-]+/g, '-').toLowerCase() || 'service';
+    saveText(asText(), `${slug}-log-${stamp}.txt`);
+  };
 
   useEffect(() => {
     let alive = true;
@@ -961,12 +976,29 @@ function ServiceLog({ view, onClose }: { view: ServiceView; onClose: () => void 
   return (
     <Sheet open onClose={onClose} title={`${view.config.name} — log`} full>
       <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void copy()}
+            disabled={lines.length === 0}
+          >
+            Copy log
+          </Button>
+          <Button variant="ghost" size="sm" onClick={save} disabled={lines.length === 0}>
+            Save as file
+          </Button>
+          {copied && (
+            <span role="status" className="text-[11px] text-muted">
+              {copied}
+            </span>
+          )}
+        </div>
         <div
           ref={box}
           onScroll={(event) => {
             const element = event.currentTarget;
-            follow.current =
-              element.scrollHeight - element.scrollTop - element.clientHeight < 40;
+            follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 40;
           }}
           className="h-[60vh] overflow-y-auto rounded-xl border border-line bg-ink p-2.5 font-mono text-[11px] leading-relaxed"
         >
@@ -994,8 +1026,8 @@ function ServiceLog({ view, onClose }: { view: ServiceView; onClose: () => void 
         </div>
 
         <p className="text-[11px] text-muted">
-          The last {LOG_HINT} lines. Purple lines are Latent's own — what it ran, and what
-          happened to it. Scroll up to stop it following.
+          The last {LOG_HINT} lines. Purple lines are Latent's own — what it ran, and what happened
+          to it. Scroll up to stop it following.
         </p>
       </div>
     </Sheet>

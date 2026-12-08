@@ -9318,6 +9318,47 @@ test.describe('the supervisor', () => {
     await expect(page.getByText(/ENOENT|Nothing to run in/i)).toBeVisible();
     await page.screenshot({ path: 'test-results/105-supervisor-failed.png' });
   });
+
+  test('copies a service log out for debugging', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await open(page, '/');
+    await openModule(page, 'Supervisor');
+    await page.getByRole('button', { name: 'Add a service' }).first().click();
+    await page
+      .getByRole('dialog', { name: 'Add a service' })
+      .getByRole('button', { name: /ComfyUI/ })
+      .click();
+    const settings = page.getByRole('dialog', { name: 'ComfyUI' });
+    await settings.getByRole('textbox', { name: 'Root directory' }).fill('/opt/no-such-comfy');
+    await settings.getByRole('textbox', { name: 'Root directory' }).press('Enter');
+    await settings.getByLabel('How to start it').selectOption('portable');
+    await settings.getByRole('button', { name: 'Done' }).click();
+    await page.getByRole('button', { name: 'Start' }).click();
+    await expect(page.getByText(/ENOENT|Nothing to run in/i)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Log', exact: true }).click();
+    const log = page.getByRole('dialog', { name: /ComfyUI — log/ });
+    await log.getByRole('button', { name: 'Copy log' }).click();
+    await expect(log.getByRole('status')).toHaveText(/^Copied \d+ lines\.$/);
+    const pasted = await page.evaluate(() => navigator.clipboard.readText());
+    expect(pasted).toMatch(/^# ComfyUI log, \d+ lines, taken /);
+    expect(pasted).toMatch(/\[latent\] /);
+
+    // Over plain HTTP on the home network there is no navigator.clipboard;
+    // the copy still has to work there.
+    await page.evaluate(() =>
+      Object.defineProperty(Navigator.prototype, 'clipboard', {
+        get: () => undefined,
+        configurable: true,
+      }),
+    );
+    await log.getByRole('button', { name: 'Copy log' }).click();
+    await expect(log.getByRole('status')).toHaveText(/^Copied \d+ lines\.$/);
+
+    const download = page.waitForEvent('download');
+    await log.getByRole('button', { name: 'Save as file' }).click();
+    expect((await download).suggestedFilename()).toMatch(/^comfyui-log-.*\.txt$/);
+  });
 });
 
 test.describe('designs', () => {

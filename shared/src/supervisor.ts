@@ -730,7 +730,7 @@ const LLAMA_ARGS: ServiceArg[] = [
     label: 'Temperature',
     type: 'float',
     fallback: '0.8',
-    help: "How adventurous the replies are, unless a request says otherwise.",
+    help: 'How adventurous the replies are, unless a request says otherwise.',
     group: 'Sampling',
   },
   {
@@ -1021,6 +1021,21 @@ export interface ServiceLogLine {
   text: string;
 }
 
+/**
+ * A service's log as plain text, for pasting into a bug report.
+ *
+ * Each line keeps its time and which stream it came from, because in the
+ * view those are colours, and colours do not survive a paste. A heading says
+ * which service it was and when it was taken.
+ */
+export function formatServiceLog(name: string, lines: ServiceLogLine[], now = Date.now()): string {
+  const head = `# ${name} log, ${lines.length} lines, taken ${new Date(now).toISOString()}`;
+  const body = lines.map(
+    (line) => `${new Date(line.at).toISOString()} [${line.stream}] ${line.text}`,
+  );
+  return [head, ...body].join('\n') + '\n';
+}
+
 /* ------------------------------------------------------------------ */
 /* Building the command                                                */
 /* ------------------------------------------------------------------ */
@@ -1225,11 +1240,7 @@ export function portOf(definition: ServiceDefinition, config: ServiceConfig): nu
  * program would have done anyway, and then the two that matter are invisible
  * in the middle of it.
  */
-export function blankConfig(
-  definition: ServiceDefinition,
-  id: string,
-  now: number,
-): ServiceConfig {
+export function blankConfig(definition: ServiceDefinition, id: string, now: number): ServiceConfig {
   return {
     id,
     kind: definition.kind,

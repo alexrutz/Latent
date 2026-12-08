@@ -7,6 +7,7 @@ import {
   commandLine,
   currentValues,
   definitionFor,
+  formatServiceLog,
   portOf,
   SERVICE_DEFINITIONS,
   splitArgs,
@@ -124,10 +125,7 @@ describe('argumentsOf', () => {
   });
 
   it('keeps the order the form declares, so the command reads the way it was set', () => {
-    const args = argumentsOf(
-      comfy,
-      config({ values: { '--port': 8189, '--listen': '0.0.0.0' } }),
-    );
+    const args = argumentsOf(comfy, config({ values: { '--port': 8189, '--listen': '0.0.0.0' } }));
     expect(args).toEqual(['--listen', '0.0.0.0', '--port', '8189']);
   });
 
@@ -259,11 +257,7 @@ describe('the arguments a model server actually needs', () => {
     };
     // In the order the catalogue declares them, which is the order they read
     // in on the form — so the command line and the form agree.
-    expect(argumentsOf(llama, on)).toEqual([
-      '-np', '1',
-      '-fit', 'off',
-      '--spec-type', 'draft-mtp',
-    ]);
+    expect(argumentsOf(llama, on)).toEqual(['-np', '1', '-fit', 'off', '--spec-type', 'draft-mtp']);
   });
 
   it('offers one control for the slots, not -np and --parallel both', () => {
@@ -342,5 +336,23 @@ describe('blankConfig', () => {
     const fresh = blankConfig(comfy, 'new', 1234);
     expect(fresh.autoRestart).toBe(true);
     expect(fresh.autoStart).toBe(false);
+  });
+});
+
+describe('a log copied out for debugging', () => {
+  it('keeps each line with its time and stream, under a heading', () => {
+    const text = formatServiceLog(
+      'ComfyUI',
+      [
+        { seq: 1, at: Date.UTC(2026, 11, 8, 9, 0, 0), stream: 'latent', text: 'Starting' },
+        { seq: 2, at: Date.UTC(2026, 11, 8, 9, 0, 1), stream: 'stderr', text: 'Traceback' },
+      ],
+      Date.UTC(2026, 11, 8, 9, 5, 0),
+    );
+    expect(text).toBe(
+      '# ComfyUI log, 2 lines, taken 2026-12-08T09:05:00.000Z\n' +
+        '2026-12-08T09:00:00.000Z [latent] Starting\n' +
+        '2026-12-08T09:00:01.000Z [stderr] Traceback\n',
+    );
   });
 });
