@@ -2,13 +2,10 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 
 import {
-  assertApiWorkflow,
   buildParamSchema,
   defaultValues,
-  isUiWorkflow,
   poolFields,
   trimDefinitions,
-  uiToApiWorkflow,
   UiWorkflowError,
   WorkflowFormatError,
 } from '@latent/shared';
@@ -22,6 +19,7 @@ import type {
 
 import type { AppContext } from './context.js';
 import { resolveSchema } from '../formSchema.js';
+import { convertWorkflow, rereadWorkflow } from '../workflowSource.js';
 
 export function registerWorkflowRoutes(app: FastifyInstance, ctx: AppContext): void {
   /** The schema as the form shows it: arranged generally, then per workflow. */
@@ -87,9 +85,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, ctx: AppContext): v
        * is a different shape entirely. Converting it here means the file the
        * user actually has on disk is the file they can import.
        */
-      parsedGraph = isUiWorkflow(graph)
-        ? uiToApiWorkflow(graph, objectInfo)
-        : assertApiWorkflow(graph);
+      parsedGraph = convertWorkflow(graph, objectInfo);
     } catch (error) {
       if (error instanceof WorkflowFormatError || error instanceof UiWorkflowError) {
         return reply.code(400).send({ error: error.message });
@@ -105,6 +101,7 @@ export function registerWorkflowRoutes(app: FastifyInstance, ctx: AppContext): v
       graph: parsedGraph,
       schema,
       lastValues: defaultValues(schema),
+      sourceJson: graph,
     });
 
     // If a previous install arranged this workflow's form, take that back
@@ -150,11 +147,16 @@ export function registerWorkflowRoutes(app: FastifyInstance, ctx: AppContext): v
     if (!existing) return reply.code(404).send({ error: 'Workflow not found' });
 
     const objectInfo = await ctx.orchestrator.objectInfo(true);
-    const schema = buildParamSchema(existing.graph, objectInfo);
-    ctx.store.updateWorkflow(request.params.id, { schema });
+    // The workflow itself first, then the form from it: a change saved in
+    // ComfyUI (App Mode, groups, a new node) is part of what "refresh" means.
+    const { graph, reread } = await rereadWorkflow(ctx.store, request.params.id, objectInfo);
+    const schema = buildParamSchema(graph ?? existing.graph, objectInfo);
+    ctx.store.updateWorkflow(request.params.id, { ...(graph ? { graph } : {}), schema });
 
     const detail = ctx.store.getWorkflow(request.params.id);
-    return detail ? withOverrides(detail) : reply.code(404).send({ error: 'Workflow not found' });
+    return detail
+      ? { ...withOverrides(detail), reread }
+      : reply.code(404).send({ error: 'Workflow not found' });
   });
 
   /**

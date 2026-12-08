@@ -52,5 +52,28 @@ class TestButtonsStayOutOfTheWorkflow(unittest.TestCase):
         self.assertIn("ok", completed.stdout)
 
 
+class TestAppModeAfterSaveAs(unittest.TestCase):
+    """A workflow saved as a copy keeps App Mode inputs under its old id.
+
+    ComfyUI then cannot match them: App Mode is empty, and the inputs can
+    neither be removed nor their nodes deleted. comfyllama points them at the
+    workflow's own id before the graph is built.
+    """
+
+    def test_the_repair_is_registered_before_the_graph_is_built(self):
+        source = (WEB / "comfyllama.js").read_text(encoding="utf-8")
+        self.assertIn("beforeConfigureGraph(graphData)", source)
+        self.assertIn("repairAppModeIds(graphData)", source)
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_stale_entries_are_repointed_and_nothing_else(self):
+        script = ROOT / "tests" / "js" / "app_mode_ids.mjs"
+        completed = subprocess.run(
+            ["node", str(script)], capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("ok", completed.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

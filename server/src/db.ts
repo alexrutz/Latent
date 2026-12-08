@@ -834,6 +834,7 @@ interface WorkflowRow {
   updated_at: number;
   visible: number;
   source_path: string | null;
+  source_json?: string | null;
 }
 
 interface GenerationRow {
@@ -1351,6 +1352,18 @@ CREATE TABLE IF NOT EXISTS scripts (
 CREATE INDEX IF NOT EXISTS idx_scripts_updated ON scripts (updated_at DESC);
 `);
 
+/*
+ * The file a workflow was uploaded as, kept as it came.
+ *
+ * Only the converted graph used to be stored, so a converter fix never
+ * reached an uploaded workflow: there was nothing to convert again. A scanned
+ * one has its file on disk (`source_path`); an uploaded one now keeps its
+ * own copy here, and a refresh reads whichever it has.
+ */
+MIGRATIONS.push(`
+ALTER TABLE workflows ADD COLUMN source_json TEXT;
+`);
+
 export class Store {
   private readonly db: Database.Database;
 
@@ -1622,6 +1635,8 @@ export class Store {
     lastValues: ParamValues;
     /** Where a scanned workflow came from, so a re-scan updates rather than duplicates. */
     sourcePath?: string | null;
+    /** The uploaded file itself, so a refresh can convert it again. */
+    sourceJson?: unknown;
     visible?: boolean;
   }): void {
     const now = Date.now();
@@ -1629,8 +1644,8 @@ export class Store {
       .prepare(
         `INSERT INTO workflows
            (id, name, graph_json, schema_json, overrides_json, last_values_json,
-            created_at, updated_at, visible, source_path)
-         VALUES (?, ?, ?, ?, '{}', ?, ?, ?, ?, ?)`,
+            created_at, updated_at, visible, source_path, source_json)
+         VALUES (?, ?, ?, ?, '{}', ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         input.id,
@@ -1642,7 +1657,23 @@ export class Store {
         now,
         input.visible === false ? 0 : 1,
         input.sourcePath ?? null,
+        input.sourceJson === undefined ? null : JSON.stringify(input.sourceJson),
       );
+  }
+
+  /** What a workflow can be read again from: its file, or its uploaded copy. */
+  getWorkflowSource(id: string): { path: string | null; json: unknown } | null {
+    const row = this.db
+      .prepare<
+        [string],
+        Pick<WorkflowRow, 'source_path' | 'source_json'>
+      >('SELECT source_path, source_json FROM workflows WHERE id = ?')
+      .get(id);
+    if (!row) return null;
+    return {
+      path: row.source_path,
+      json: row.source_json ? parseJson<unknown>(row.source_json, null) : null,
+    };
   }
 
   findWorkflowBySourcePath(sourcePath: string): WorkflowSummary | null {

@@ -57,6 +57,21 @@ export interface WorkflowDetail extends WorkflowSummary {
   activeLayoutId: string | null;
   /** Last values the user submitted, so the form reopens where they left it. */
   lastValues: ParamValues;
+  /** Only on the answer to a refresh: what the workflow was read from again. */
+  reread?: WorkflowReread;
+}
+
+/**
+ * Where a refresh found the workflow itself.
+ *
+ * `file` is the file in the ComfyUI folder it was scanned from; `upload` is
+ * the copy Latent kept of an uploaded file; `none` means there was nothing to
+ * read again, and the form was rebuilt from the graph already stored.
+ */
+export interface WorkflowReread {
+  from: 'file' | 'upload' | 'none';
+  /** Why it is `none`, or what went wrong reading the file. */
+  note?: string;
 }
 
 export interface CreateWorkflowRequest {

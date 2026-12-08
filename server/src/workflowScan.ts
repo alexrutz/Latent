@@ -14,6 +14,7 @@ import {
 import type { ApiWorkflow, ObjectInfo, WorkflowScanResult } from '@latent/shared';
 
 import { workflowRoot } from './comfyPaths.js';
+import { convertWorkflow } from './workflowSource.js';
 import type { Store } from './db.js';
 import type { Orchestrator } from './orchestrator.js';
 import type { StateFiles } from './statefile.js';
@@ -189,9 +190,7 @@ export class WorkflowScanner {
     if (!stored) return false;
     try {
       const parsed: unknown = JSON.parse(await readFile(absolute, 'utf8'));
-      const graph = isUiWorkflow(parsed)
-        ? uiToApiWorkflow(parsed, objectInfo)
-        : assertApiWorkflow(parsed);
+      const graph = convertWorkflow(parsed, objectInfo);
       if (sameGraph(graph, stored.graph)) return false;
       this.store.updateWorkflow(id, { graph, schema: buildParamSchema(graph, objectInfo) });
       return true;

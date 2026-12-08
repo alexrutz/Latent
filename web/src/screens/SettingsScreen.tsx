@@ -1390,7 +1390,7 @@ function WorkflowRow({ workflow, onEdit }: { workflow: WorkflowSummary; onEdit: 
             size="sm"
             busy={rescan.isPending}
             onClick={() => rescan.mutate(workflow.id)}
-            title="Re-read node definitions from ComfyUI, picking up newly installed models"
+            title="Read the workflow file again, and ComfyUI's node list, picking up changes saved in ComfyUI and newly installed models"
           >
             Refresh models
           </Button>
@@ -1414,6 +1414,16 @@ function WorkflowRow({ workflow, onEdit }: { workflow: WorkflowSummary; onEdit: 
             </Button>
           )}
         </div>
+      )}
+      {/* What the refresh read, so "nothing changed" can be told from "nothing was read". */}
+      {rescan.data?.id === workflow.id && rescan.data.reread && (
+        <p className="text-[11px] text-muted" role="status">
+          {rescan.data.reread.from === 'file'
+            ? 'Read the workflow file again.'
+            : rescan.data.reread.from === 'upload'
+              ? 'Converted the uploaded file again.'
+              : rescan.data.reread.note}
+        </p>
       )}
     </Card>
   );

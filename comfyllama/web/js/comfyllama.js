@@ -3,6 +3,7 @@ import { api } from "../../scripts/api.js";
 import { ComfyWidgets } from "../../scripts/widgets.js";
 import { keepOutOfWorkflow, repairNullsOnConfigure } from "./workflowWidgets.js";
 import { anyImageLinked, fitImageInputs, growsImages, imageNumber } from "./imageInputs.js";
+import { repairAppModeIds } from "./appModeIds.js";
 
 // Nodes that return {"ui": {"text": [...]}} get a read-only textarea widget so
 // the generated text is visible in the graph without opening the console.
@@ -800,5 +801,17 @@ app.registerExtension({
 			applyIntensity(this);
 			applySamplingSwitches(this);
 		};
+	},
+});
+
+app.registerExtension({
+	name: "comfyllama.appModeIds",
+	// Before the graph is built from the file, so App Mode reads the repaired
+	// list and the next save writes it back. See appModeIds.js.
+	async beforeConfigureGraph(graphData) {
+		const fixed = repairAppModeIds(graphData);
+		if (fixed > 0) {
+			console.info(`[comfyllama] pointed ${fixed} App Mode input(s) at this workflow's own id`);
+		}
 	},
 });

@@ -9697,6 +9697,15 @@ test.describe('a form arranged in ComfyUI', () => {
     await expect(fold).toHaveAttribute('aria-expanded', 'true');
   });
 
+  test('re-reads an uploaded workflow when its models are refreshed', async ({ page }) => {
+    await withApi((ctx) =>
+      ctx.post('/api/workflows', { data: { name: 'Grouped canvas', graph: groupedCanvasUi } }),
+    );
+    await open(page, '/settings?in=workflows');
+    await page.getByRole('button', { name: 'Refresh models' }).first().click();
+    await expect(page.getByRole('status').filter({ hasText: 'uploaded file again' })).toBeVisible();
+  });
+
   /**
    * The big-workflow editor: find a dial, see which node and group it is in,
    * and move several at once.

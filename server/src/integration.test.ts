@@ -208,6 +208,13 @@ describe('workflow import', () => {
     expect(detail.graph['3']?.inputs.cfg).toBe(8);
     expect(detail.graph['3']?.inputs.sampler_name).toBe('euler');
     expect(detail.graph['3']?.inputs.model).toEqual(['4', 0]);
+
+    // The uploaded file is kept, so a refresh converts it again.
+    const refreshed = await json<WorkflowDetail>(
+      api(`/api/workflows/${detail.id}/rescan`, { method: 'POST' }),
+    );
+    expect(refreshed.reread).toEqual({ from: 'upload' });
+    expect(refreshed.graph['3']?.inputs.steps).toBe(20);
   });
 
   it('rejects an editor-format graph that produces no image', async () => {
@@ -3259,6 +3266,25 @@ describe('reading a ComfyUI installation', () => {
       );
       expect(after2.schema.fields.find((field) => field.id === someField.id)?.label).toBe('Mine');
       expect(after2.visible).toBe(false);
+
+      // Refresh on the one workflow reads its file again too, without a scan.
+      writeFileSync(
+        join(workflows, 'API_editor.json'),
+        JSON.stringify({
+          ...sd15Txt2ImgUi,
+          groups: [{ id: 1, title: 'Renamed', bounding: [-10000, -10000, 20000, 20000] }],
+        }),
+      );
+      const refreshed = await json<WorkflowDetail>(
+        api(`/api/workflows/${editor.id}/rescan`, { method: 'POST' }),
+      );
+      expect(refreshed.reread).toEqual({ from: 'file' });
+      expect(refreshed.schema.fields.some((field) => field.section?.title === 'Renamed')).toBe(
+        true,
+      );
+      expect(refreshed.schema.fields.find((field) => field.id === someField.id)?.label).toBe(
+        'Mine',
+      );
 
       const chosen = found[0]!;
       const updated = await json<WorkflowDetail>(
