@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { objectInfoFixture } from './fixtures/objectInfo.js';
 import { groupedCanvasUi, subgraphVideoUi } from './fixtures/workflows.js';
+import { applyArrangement } from './fieldArrangement.js';
 import { applyOverrides, buildParamSchema } from './paramSchema.js';
 import { uiToApiWorkflow, type UiWorkflow } from './uiWorkflow.js';
 
@@ -81,6 +82,21 @@ describe("dials chosen in ComfyUI's App Mode", () => {
   it('come out of Advanced to do it', () => {
     const cfg = schema.fields.find((f) => f.id === '5.cfg')!;
     expect(cfg.group).toBe('main');
+  });
+
+  it('are not moved, reordered or hidden by the general arrangement', () => {
+    const arranged = applyArrangement(schema, [
+      { name: 'seed', group: 'main' },
+      { name: 'steps', hidden: true, label: 'Sampling steps' },
+      { name: 'width' },
+    ]);
+    const main = arranged.fields.filter((f) => f.group === 'main' && !f.hidden);
+    expect(main.map((f) => f.id)).toEqual(['5.cfg', '4.width', '5.steps']);
+    // How a dial is labelled still comes from the arrangement.
+    expect(main[2]!.label).toBe('Sampling steps');
+    // And the per-workflow form editor still has the last word.
+    const final = applyOverrides(arranged, { '5.seed': { group: 'main' } });
+    expect(final.fields.filter((f) => f.group === 'main').map((f) => f.id)).toContain('5.seed');
   });
 
   it('still give way to the form editor', () => {

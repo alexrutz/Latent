@@ -10,7 +10,9 @@ import {
   fieldPoints,
   clearOwnOrder,
   hasOwnOrder,
+  clearPlacement,
   filterFields,
+  hasOwnPlacement,
   isBypassField,
   isChanged,
   isSizeable,
@@ -1508,6 +1510,8 @@ function FormEditorSheet({ workflowId, onClose }: { workflowId: string; onClose:
     () => (detail?.schema.fields ?? []).filter((field) => !isBypassField(field)),
     [detail],
   );
+  /** Arranged in ComfyUI's App Mode: some dials were chosen there. */
+  const appMode = editable.some((field) => field.pinned !== undefined);
   const shown = filterFields(editable, overrides, { query, filter });
   const groups = outline(shown, view);
   const compact = !(details ?? editable.length <= COMPACT_FROM);
@@ -1592,7 +1596,25 @@ function FormEditorSheet({ workflowId, onClose }: { workflowId: string; onClose:
               way round, and baffling if you arranged the fields generally and
               found this one workflow ignoring it.
             */}
-            {arranged && hasOwnOrder(overrides) && (
+            {/*
+              The same for App Mode, with more at stake: a dial moved or a row
+              ordered here beats what was chosen in ComfyUI, so without this a
+              form can quietly differ from the App Builder with nothing on
+              screen to say why.
+            */}
+            {appMode && hasOwnPlacement(overrides) && (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 px-3 py-2">
+                <p className="min-w-0 text-[11px] text-muted">
+                  Dials were moved or reordered here, and that beats the order and choice made in
+                  ComfyUI&apos;s App Mode.
+                </p>
+                <Button variant="ghost" size="sm" onClick={() => write(clearPlacement(overrides))}>
+                  Use App Mode&apos;s
+                </Button>
+              </div>
+            )}
+
+            {!appMode && arranged && hasOwnOrder(overrides) && (
               <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2 px-3 py-2">
                 <p className="min-w-0 text-[11px] text-muted">
                   This workflow has an order of its own, so the general arrangement does not set the

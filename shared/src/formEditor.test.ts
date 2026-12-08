@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  clearPlacement,
   filterFields,
+  hasOwnPlacement,
   isChanged,
   matchesSearch,
   outline,
@@ -123,5 +125,23 @@ describe('moving dials to a section', () => {
   it('takes a dial out of every section with an empty title', () => {
     const moved = applyOverrides(schema, { '2.text': { section: '' } });
     expect(moved.fields.find((field) => field.id === '2.text')!.section).toBeUndefined();
+  });
+});
+
+describe('handing the placement back to App Mode', () => {
+  it('sees a dial moved or a row ordered in the editor', () => {
+    expect(hasOwnPlacement({ a: { label: 'A' } })).toBe(false);
+    expect(hasOwnPlacement({ a: { order: 0 } })).toBe(true);
+    expect(hasOwnPlacement({ a: { group: 'main' } })).toBe(true);
+  });
+
+  it('drops only where each dial goes, not how it looks', () => {
+    expect(
+      clearPlacement({
+        a: { group: 'main', order: 3, label: 'A' },
+        b: { order: 1 },
+        c: { hidden: true, section: 'Size' },
+      }),
+    ).toEqual({ a: { label: 'A' }, c: { hidden: true, section: 'Size' } });
   });
 });

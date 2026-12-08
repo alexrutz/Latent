@@ -82,16 +82,29 @@ export function applyArrangement(
     if (!byName.has(entry.name)) byName.set(entry.name, { entry, at });
   });
 
+  /*
+   * A workflow arranged in ComfyUI's App Mode says itself which dials are on
+   * the main screen, and in which order. That is this workflow's own choice,
+   * and the general arrangement is an opinion about every workflow, so here
+   * App Mode wins: the arrangement neither moves a dial on or off the main
+   * screen nor reorders the chosen ones, and never hides a chosen one. How a
+   * dial is labelled and drawn still comes from the arrangement.
+   */
+  const appMode = schema.fields.some((field) => field.pinned !== undefined);
+
   const placed = schema.fields.map((field, index) => {
     const found = byName.get(field.inputName);
-    if (!found) return { field: { ...field }, at: Number.MAX_SAFE_INTEGER, index };
-    const { entry, at } = found;
+    const chosen = field.pinned !== undefined;
+    // Chosen dials keep App Mode's order, named or not: `order` already holds it.
+    const at = chosen ? -1 : (found?.at ?? Number.MAX_SAFE_INTEGER);
+    if (!found) return { field: { ...field }, at, index };
+    const { entry } = found;
     return {
       field: {
         ...field,
         ...(entry.label !== undefined ? { label: entry.label } : {}),
-        ...(entry.group !== undefined ? { group: entry.group } : {}),
-        ...(entry.hidden !== undefined ? { hidden: entry.hidden } : {}),
+        ...(entry.group !== undefined && !appMode ? { group: entry.group } : {}),
+        ...(entry.hidden !== undefined && !chosen ? { hidden: entry.hidden } : {}),
         ...(entry.width !== undefined ? { width: entry.width } : {}),
         ...(entry.inputMode !== undefined ? { inputMode: entry.inputMode } : {}),
         ...(entry.points !== undefined ? { points: entry.points } : {}),

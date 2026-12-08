@@ -9697,6 +9697,44 @@ test.describe('a form arranged in ComfyUI', () => {
     await expect(fold).toHaveAttribute('aria-expanded', 'true');
   });
 
+  test('keeps App Mode in charge of the main screen, and says when the editor is not', async ({
+    page,
+  }) => {
+    await withApi(async (ctx) => {
+      // A general arrangement that would put the seed first on every form.
+      await ctx.patch('/api/settings', {
+        data: { fieldArrangement: [{ name: 'seed', group: 'main' }, { name: 'steps' }] },
+      });
+      const made = (await (
+        await ctx.post('/api/workflows', {
+          data: { name: 'Grouped canvas', graph: groupedCanvasUi },
+        })
+      ).json()) as { id: string };
+      // Rows reordered in Latent's editor before App Mode was set up.
+      await ctx.patch(`/api/workflows/${made.id}`, {
+        data: { overrides: { '5.steps': { order: 0 }, '5.cfg': { order: 1 } } },
+      });
+    });
+
+    await open(page, '/settings?in=workflows');
+    await page
+      .getByRole('button', { name: /Edit form/ })
+      .first()
+      .click();
+    const sheet = page.getByRole('dialog', { name: 'Grouped canvas' });
+    const main = sheet.getByRole('region', { name: 'On the main screen' });
+    const ids = () =>
+      main
+        .locator('[data-field]')
+        .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-field')));
+    // No seed from the general arrangement; the editor's order still wins.
+    await expect.poll(ids).toEqual(['5.steps', '5.cfg', '4.width']);
+
+    await sheet.getByRole('button', { name: "Use App Mode's" }).click();
+    await expect.poll(ids).toEqual(['5.cfg', '4.width', '5.steps']);
+    await expect(sheet.getByRole('button', { name: "Use App Mode's" })).toHaveCount(0);
+  });
+
   test('re-reads an uploaded workflow when its models are refreshed', async ({ page }) => {
     await withApi((ctx) =>
       ctx.post('/api/workflows', { data: { name: 'Grouped canvas', graph: groupedCanvasUi } }),

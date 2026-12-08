@@ -156,3 +156,29 @@ export function sectionTitles(fields: ParamField[]): string[] {
   }
   return [...seen.values()].sort((a, b) => a.order - b.order).map((section) => section.title);
 }
+
+/**
+ * Whether the form editor has placed any dial itself: moved it between the
+ * main screen and Advanced, or put the rows in an order. Either beats what
+ * ComfyUI's App Mode says.
+ */
+export function hasOwnPlacement(overrides: FieldOverrides): boolean {
+  return Object.values(overrides).some(
+    (override) => override?.group !== undefined || override?.order !== undefined,
+  );
+}
+
+/**
+ * Every dial back where App Mode puts it.
+ *
+ * Only the placement goes: which screen a dial is on and the order of the
+ * rows. Labels, widths, hidden dials and groups stay as they were set.
+ */
+export function clearPlacement(overrides: FieldOverrides): FieldOverrides {
+  const next: FieldOverrides = {};
+  for (const [id, override] of Object.entries(overrides)) {
+    const { group: _group, order: _order, ...rest } = override ?? {};
+    if (Object.values(rest).some((value) => value !== undefined)) next[id] = rest;
+  }
+  return next;
+}
