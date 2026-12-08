@@ -106,6 +106,26 @@ describe("dials chosen in ComfyUI's App Mode", () => {
     expect(graph['10:100:200']!._meta?.pinned).toEqual({ text: 0 });
   });
 
+  it('still find their node when the workflow was saved under another id', () => {
+    // Saved as a copy: the workflow has a new id, the App Mode list the old one.
+    const ui = canvas();
+    ui.id = 'a-new-id';
+    ui.extra = {
+      linearData: {
+        inputs: [
+          ['an-old-id:2:text', 'text'],
+          ['an-old-id:4:width', 'width'],
+        ],
+      },
+    };
+    const fields = buildParamSchema(
+      uiToApiWorkflow(ui, objectInfoFixture),
+      objectInfoFixture,
+    ).fields;
+    const main = fields.filter((f) => f.group === 'main' && !f.hidden);
+    expect(main.map((f) => f.id)).toEqual(['2.text', '4.width']);
+  });
+
   it('leave a workflow without them as it was', () => {
     const ui = canvas();
     delete ui.extra;

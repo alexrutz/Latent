@@ -635,6 +635,18 @@ function pinAppInputs(
         targets = /^\d+$/.test(node) ? onCanvas(Number(node), name) : [];
       }
       if (targets.length === 0) targets = inDefinition(graph, node, name);
+      /*
+       * A graph id that is neither this workflow's nor a subgraph's.
+       *
+       * The workflow's own id changes when it is saved as a copy or
+       * re-exported, but the App Mode list keeps the id it was made under.
+       * ComfyUI then falls back to the node with that id on the canvas
+       * (`appModeStore.upgradeAndValidateInput`), so Latent does too.
+       */
+      const known = (ui.definitions?.subgraphs ?? []).some((sub) => sub?.id === graph);
+      if (targets.length === 0 && !known && /^\d+$/.test(node)) {
+        targets = onCanvas(Number(node), name);
+      }
       // An execution path, `10:101`: already a converted id.
       if (targets.length === 0 && parts.every((part) => /^\d+$/.test(part))) {
         targets = [[stored, name]];
