@@ -1639,8 +1639,9 @@ function FormEditorSheet({ workflowId, onClose }: { workflowId: string; onClose:
                 />
               );
               return (
-                <section
+                <div
                   key={group.key}
+                  role="region"
                   aria-label={group.title}
                   data-testid="editor-group"
                   className="space-y-2"
@@ -1691,7 +1692,7 @@ function FormEditorSheet({ workflowId, onClose }: { workflowId: string; onClose:
                       ))}
                     </ul>
                   )}
-                </section>
+                </div>
               );
             })}
 
