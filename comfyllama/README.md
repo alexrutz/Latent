@@ -52,6 +52,7 @@ These have nothing to do with llama.cpp and work on their own.
 | **Load Image (Folder Browser)** | An image input with a file browser behind it: subfolders, thumbnails, a search box and sorting, over the folders the server allows. See [Browsing folders](#browsing-folders). |
 | **MiniMax H3 Reference Picker** | Fifteen reference slots — nine pictures, three videos, three audio — each picked with the folder browser, each with a switch, each on its own output, for wiring into the stock MiniMax H3 node. See [Picking reference material](#picking-reference-material). |
 | **Reference Video Duration (MiniMax H3)** | How long a clip from the picker is — whole seconds for the API node's `duration`, a frame count for the native node's `length`, and the exact figures. See [How long a reference clip is](#how-long-a-reference-clip-is). |
+| **Starting Image (MiniMax H3)** | The starting frame as a node of its own: passes the picker's `picture_1` on to the starting-frame chain, and is the one node to bypass for a video with no starting frame. Wire an rgthree Relay to watch it so the AddGuide nodes follow. |
 | **MiniMax H3 Reference to Video (Slots)** | The stock reference-to-video node with a fixed, switchable slot per reference instead of autogrow inputs — so it can be driven over the API — and tag names so the prompt need not hard-code reference numbers. See [MiniMax H3 references](#minimax-h3-references). |
 
 ## Browsing folders

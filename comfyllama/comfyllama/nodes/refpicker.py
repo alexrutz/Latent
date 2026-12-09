@@ -485,3 +485,57 @@ class MiniMaxH3VideoDuration:
 
 
 __all__ = ["MiniMaxH3ReferencePicker", "MiniMaxH3VideoDuration", "load_video", "load_audio"]
+
+
+class MiniMaxH3StartingImage:
+    """The starting frame, as a node of its own to switch off.
+
+    A video workflow pins its first frame to a picture with MiniMax H3's
+    AddGuide nodes, and an rgthree Relay with a Repeater bypasses those guides
+    when the node it watches is bypassed. Watching the Reference Picker made
+    the starting frame impossible to turn off without throwing every reference
+    away with it.
+
+    Put this between the picker's picture output and the starting-frame chain
+    (the resize and the AddGuide nodes), and wire the Relay to watch this
+    instead. Bypassing it, in ComfyUI or with its switch in Latent, then turns
+    off the starting frame alone: the guides pass the conditioning through and
+    the references still reach the model.
+
+    While it is on it passes the picture through untouched. With no picture to
+    pass (picture 1 empty, and no video's first frame filling it) it stops with
+    a message saying so, rather than letting AddGuide fail with "needs an image
+    or an audio to anchor" several nodes further on.
+    """
+
+    @classmethod
+    def INPUT_TYPES(cls) -> Dict[str, Any]:
+        return {
+            "required": {},
+            "optional": {
+                "image": ("IMAGE", {
+                    "tooltip": "The picture the video starts on: usually the "
+                               "Reference Picker's picture_1.",
+                }),
+            },
+        }
+
+    RETURN_TYPES = ("IMAGE",)
+    RETURN_NAMES = ("image",)
+    FUNCTION = "start"
+    CATEGORY = CATEGORY_MINIMAX
+    DESCRIPTION = (
+        "The starting frame as a node of its own: passes the picture through, and "
+        "is the one node to bypass to make a video without a starting frame. "
+        "Wire an rgthree Relay to watch it so the starting-frame guides follow."
+    )
+
+    def start(self, image=None):
+        if image is None:
+            raise ValueError(
+                "No starting image: choose a picture for picture 1, or let a "
+                "video's first frame fill it, or bypass this Starting Image node "
+                "to make the video without a starting frame."
+            )
+        return (image,)
+

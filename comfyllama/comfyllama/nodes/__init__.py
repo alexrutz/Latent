@@ -7,7 +7,11 @@ from .generation import (LlamaCppChat, LlamaCppComplete, LlamaCppGrammar,
                          LlamaCppSampling, LlamaCppVisionChat)
 from .latent import EmptyLatentByAspectRatio
 from .minimax_ref import MiniMaxH3ReferencesFlat
-from .refpicker import MiniMaxH3ReferencePicker, MiniMaxH3VideoDuration
+from .refpicker import (
+    MiniMaxH3ReferencePicker,
+    MiniMaxH3StartingImage,
+    MiniMaxH3VideoDuration,
+)
 from .loaders import LlamaCppLoader, LlamaCppUnload, LlamaCppVisionLoader
 from .presets import LlamaServerPresetChat
 from .remote import (LlamaServerChat, LlamaServerComplete, LlamaServerConnect,
@@ -43,6 +47,7 @@ NODE_CLASS_MAPPINGS = {
     "MiniMaxH3ReferencesFlat": MiniMaxH3ReferencesFlat,
     "MiniMaxH3ReferencePicker": MiniMaxH3ReferencePicker,
     "MiniMaxH3VideoDuration": MiniMaxH3VideoDuration,
+    "MiniMaxH3StartingImage": MiniMaxH3StartingImage,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -72,6 +77,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "MiniMaxH3ReferencesFlat": "MiniMax H3 Reference to Video (Slots)",
     "MiniMaxH3ReferencePicker": "MiniMax H3 Reference Picker",
     "MiniMaxH3VideoDuration": "Reference Video Duration (MiniMax H3)",
+    "MiniMaxH3StartingImage": "Starting Image (MiniMax H3)",
 }
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"]

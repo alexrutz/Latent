@@ -661,6 +661,35 @@ class TestFirstFrameAsPicture(BrowseTestCase):
 
 
 @unittest.skipUnless(CAN_DECODE, "Pillow, numpy and torch are required")
+class TestTheStartingImageNode(unittest.TestCase):
+    """The starting frame as a node of its own, for a Relay to watch."""
+
+    def node(self):
+        from comfyllama.nodes.refpicker import MiniMaxH3StartingImage
+
+        return MiniMaxH3StartingImage()
+
+    def test_it_is_registered_beside_the_picker(self):
+        from comfyllama.nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
+
+        node = NODE_CLASS_MAPPINGS["MiniMaxH3StartingImage"]
+        self.assertEqual(NODE_DISPLAY_NAME_MAPPINGS["MiniMaxH3StartingImage"],
+                         "Starting Image (MiniMax H3)")
+        self.assertEqual(node.RETURN_TYPES, ("IMAGE",))
+        # Optional, so an empty picture_1 reaches it and gets a clear message
+        # rather than failing validation.
+        self.assertIn("image", node.INPUT_TYPES()["optional"])
+
+    def test_it_passes_the_picture_through_untouched(self):
+        picture = object()
+        self.assertIs(self.node().start(image=picture)[0], picture)
+
+    def test_without_a_picture_it_says_how_to_go_on(self):
+        with self.assertRaises(ValueError) as caught:
+            self.node().start(image=None)
+        self.assertIn("bypass this Starting Image node", str(caught.exception))
+
+
 class TestVideoThumbnails(BrowseTestCase):
     """A clip gets a still for its tile, so two clips can be told apart."""
 
