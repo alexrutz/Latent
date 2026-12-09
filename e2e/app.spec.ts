@@ -7956,10 +7956,12 @@ test.describe('generating video', () => {
       })
       .toBe(true);
 
-    // And the two actions that hand a picture to another graph are refused,
+    // And img2img, which hands a picture to another graph, is refused,
     // because a clip is not an input image.
     await expect(page.getByRole('button', { name: 'img2img' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Upscale' })).toBeDisabled();
+    // Upscale's cell offers Cut for a clip instead.
+    await expect(page.getByRole('button', { name: 'Upscale' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Cut', exact: true })).toBeEnabled();
     await page.screenshot({ path: 'test-results/86-video-viewer.png' });
 
     /*
