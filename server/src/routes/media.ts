@@ -18,6 +18,21 @@ function isSafePathPart(value: string): boolean {
 }
 
 /**
+ * The same guard for a subfolder, which may use either separator.
+ *
+ * ComfyUI on Windows reports an output's subfolder with backslashes: it
+ * normalises the filename prefix with Windows path rules, so `Latent/cut`
+ * comes back as `Latent\cut`. Refusing every backslash refused every output
+ * in a subfolder there, and the player showed a 400 as a corrupt video. What
+ * matters is where it leads: no `..` segment, nothing absolute, no drive.
+ */
+export function isSafeSubfolder(value: string): boolean {
+  const normalised = value.replace(/\\/g, '/');
+  if (normalised.startsWith('/') || /^[a-zA-Z]:/.test(normalised)) return false;
+  return !normalised.split('/').some((segment) => segment === '..');
+}
+
+/**
  * Image "types" the proxy will serve.
  *
  * The first three are ComfyUI's own directories. `import` is ours: a file
@@ -59,7 +74,7 @@ export function registerMediaRoutes(app: FastifyInstance, ctx: AppContext): void
   }>('/api/view', async (request, reply) => {
     const { filename, subfolder = '', type = 'output', preview, fit, crop, id } = request.query;
 
-    if (!filename || !isSafePathPart(filename) || !isSafePathPart(subfolder)) {
+    if (!filename || !isSafePathPart(filename) || !isSafeSubfolder(subfolder)) {
       return reply.code(400).send({ error: 'Invalid image path' });
     }
     if (!ALLOWED_TYPES.has(type)) {
@@ -468,7 +483,7 @@ export function registerMediaRoutes(app: FastifyInstance, ctx: AppContext): void
     async (request, reply) => {
       const { filename, subfolder = '', type = 'output', id } = request.body ?? {};
 
-      if (!filename || !isSafePathPart(filename) || !isSafePathPart(subfolder)) {
+      if (!filename || !isSafePathPart(filename) || !isSafeSubfolder(subfolder)) {
         return reply.code(400).send({ error: 'Invalid image path' });
       }
       if (!ALLOWED_TYPES.has(type)) {

@@ -7261,6 +7261,22 @@ describe('video workflows', () => {
     expect(done.images[0]!.kind).toBe('video');
   }, 40_000);
 
+  /*
+   * ComfyUI on Windows reports a subfolder as `Latent\\cut`. Every output in
+   * one was refused with a 400 before it reached ComfyUI, which a player shows
+   * as a corrupt video, while the file on disk was fine.
+   */
+  it('asks ComfyUI for an output in a Windows-style subfolder', async () => {
+    const view = (subfolder: string) =>
+      api(`/api/view?${new URLSearchParams({ filename: 'clip.mp4', subfolder, type: 'output' })}`);
+    // Through to ComfyUI, which has no such file here: a 404, not a refusal.
+    expect((await view('Latent\\cut')).status).toBe(404);
+    expect((await view('Latent/cut')).status).toBe(404);
+    // A way out of the folder is still refused, whichever separator it uses.
+    expect((await view('..\\private')).status).toBe(400);
+    expect((await view('C:\\Windows')).status).toBe(400);
+  });
+
   it('cuts a clip picked in any browsable folder, not only the gallery', async () => {
     // A folder of its own, which ComfyUI's /view cannot serve: played through comfyllama.
     const played = await api('/api/browse/file?root=clips&path=holiday.webm');

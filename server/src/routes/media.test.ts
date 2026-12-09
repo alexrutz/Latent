@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { uploadKindOf } from './media.js';
+import { isSafeSubfolder, uploadKindOf } from './media.js';
 
 describe('what an upload is', () => {
   /*
@@ -22,5 +22,25 @@ describe('what an upload is', () => {
   it('refuses what is not a picture, a clip or a sound', () => {
     expect(uploadKindOf('text/plain', 'notes.txt')).toBeNull();
     expect(uploadKindOf('', 'no-extension')).toBeNull();
+  });
+});
+
+describe('which subfolders a file may be asked for in', () => {
+  it('takes either separator: ComfyUI on Windows reports backslashes', () => {
+    expect(isSafeSubfolder('')).toBe(true);
+    expect(isSafeSubfolder('Latent/cut')).toBe(true);
+    expect(isSafeSubfolder('Latent\\cut')).toBe(true);
+    expect(isSafeSubfolder('video\\2026\\monday')).toBe(true);
+    // A name with two dots in it is a name, not a way up.
+    expect(isSafeSubfolder('v1..2')).toBe(true);
+  });
+
+  it('refuses anything that leads out of the folder', () => {
+    for (const escape of ['..', '../secret', 'a/../../b', '..\\secret', 'a\\..\\..\\b']) {
+      expect(isSafeSubfolder(escape), escape).toBe(false);
+    }
+    for (const absolute of ['/etc', '\\Windows', 'C:\\Windows', 'c:/Users', 'D:']) {
+      expect(isSafeSubfolder(absolute), absolute).toBe(false);
+    }
   });
 });

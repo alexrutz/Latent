@@ -113,7 +113,12 @@ export function createMockComfy(options: MockComfyOptions = {}): MockComfy {
     return serverPreviews;
   };
 
-  const app = Fastify({ logger: { level: options.logLevel ?? 'warn' } });
+  // Uploads as big as a real ComfyUI takes: a clip copied in to be cut is
+  // routinely past Fastify's default 1 MB.
+  const app = Fastify({
+    logger: { level: options.logLevel ?? 'warn' },
+    bodyLimit: 512 * 1024 * 1024,
+  });
   const requiredToken = options.requireToken ?? null;
 
   /** Accepts either scheme vast.ai's proxy supports. */
