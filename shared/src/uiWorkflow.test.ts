@@ -10,7 +10,10 @@ const ui = sd15Txt2ImgUi as unknown as UiWorkflow;
 /** The API graph without the `_meta` titles, which the editor names differently. */
 function bare(graph: Record<string, { class_type: string; inputs: unknown }>) {
   return Object.fromEntries(
-    Object.entries(graph).map(([id, node]) => [id, { class_type: node.class_type, inputs: node.inputs }]),
+    Object.entries(graph).map(([id, node]) => [
+      id,
+      { class_type: node.class_type, inputs: node.inputs },
+    ]),
   );
 }
 
@@ -30,6 +33,107 @@ describe('uiToApiWorkflow', () => {
     expect(sampler?.inputs.denoise).toBe(1);
     // 'randomize' is the editor's own control, not a field the API has.
     expect(Object.values(sampler?.inputs ?? {})).not.toContain('randomize');
+  });
+
+  /*
+   * The newer node API writes the seed control's starting mode, not `true`:
+   * MiniMax H3's Apply RefMod has `scramble_seed` with
+   * `control_after_generate: "fixed"`. Read as no control, every value after
+   * the seed moved one input along, and ComfyUI rejected the node: the curve
+   * shape got "fixed", the preset got the curve value.
+   */
+  it('skips the control after a seed that declares it by mode', () => {
+    const info = {
+      ...objectInfoFixture,
+      RefModApply: {
+        input: {
+          required: {
+            conditioning: ['CONDITIONING', {}],
+            override: ['BOOLEAN', { default: false }],
+            retention: ['FLOAT', { default: 1 }],
+            curve_direction: ['COMBO', { options: ['constant', 'rising'] }],
+            scramble_seed: ['INT', { default: -1, control_after_generate: 'fixed' }],
+            curve_shape: ['COMBO', { options: ['linear', 'ease'] }],
+            curve_value: ['FLOAT', { default: 1 }],
+          },
+          optional: {
+            graph_preset: ['COMBO', { options: ['(none)'] }],
+            scramble_mode: ['COMBO', { options: ['shuffle', 'subset'] }],
+            scramble_keep: ['INT', { default: 1 }],
+            save_preset_as: ['STRING', { default: '' }],
+          },
+        },
+        output: ['CONDITIONING'],
+        name: 'RefModApply',
+        display_name: 'Apply RefMod',
+        category: 'test',
+        output_node: false,
+      },
+    };
+    const graph: UiWorkflow = JSON.parse(JSON.stringify(ui));
+    // Between the positive prompt and the sampler.
+    graph.nodes.push({
+      id: 99,
+      type: 'RefModApply',
+      inputs: [{ name: 'conditioning', type: 'CONDITIONING', link: 4 }],
+      outputs: [{ name: 'CONDITIONING', type: 'CONDITIONING', links: [99] }],
+      widgets_values: [false, 0.5, 'rising', 7, 'fixed', 'ease', 0.25, '(none)', 'subset', 3, ''],
+    } as UiWorkflow['nodes'][number]);
+    graph.links = graph.links!.map((link) =>
+      link[0] === 4 ? [4, 6, 0, 99, 0, 'CONDITIONING'] : link,
+    );
+    graph.links.push([99, 99, 0, 3, 1, 'CONDITIONING']);
+    graph.nodes.find((node) => node.id === 3)!.inputs![1]!.link = 99;
+
+    const node = uiToApiWorkflow(graph, info as typeof objectInfoFixture)['99'];
+    expect(node?.inputs).toMatchObject({
+      override: false,
+      retention: 0.5,
+      curve_direction: 'rising',
+      scramble_seed: 7,
+      curve_shape: 'ease',
+      curve_value: 0.25,
+      graph_preset: '(none)',
+      scramble_mode: 'subset',
+      scramble_keep: 3,
+      save_preset_as: '',
+    });
+  });
+
+  it('skips the control and the filter after a combo that has them', () => {
+    const info = {
+      ...objectInfoFixture,
+      Picker: {
+        input: {
+          required: {
+            positive: ['CONDITIONING', {}],
+            style: [['a', 'b', 'c'], { control_after_generate: true }],
+            strength: ['FLOAT', { default: 1 }],
+          },
+        },
+        output: ['CONDITIONING'],
+        name: 'Picker',
+        display_name: 'Picker',
+        category: 'test',
+        output_node: false,
+      },
+    };
+    const graph: UiWorkflow = JSON.parse(JSON.stringify(ui));
+    graph.nodes.push({
+      id: 98,
+      type: 'Picker',
+      inputs: [{ name: 'positive', type: 'CONDITIONING', link: 4 }],
+      outputs: [{ name: 'CONDITIONING', type: 'CONDITIONING', links: [98] }],
+      widgets_values: ['b', 'increment-wrap', '', 0.75],
+    } as UiWorkflow['nodes'][number]);
+    graph.links = graph.links!.map((link) =>
+      link[0] === 4 ? [4, 6, 0, 98, 0, 'CONDITIONING'] : link,
+    );
+    graph.links.push([98, 98, 0, 3, 1, 'CONDITIONING']);
+    graph.nodes.find((node) => node.id === 3)!.inputs![1]!.link = 98;
+
+    const node = uiToApiWorkflow(graph, info as typeof objectInfoFixture)['98'];
+    expect(node?.inputs).toMatchObject({ style: 'b', strength: 0.75 });
   });
 
   it('keeps a widget that was dragged out into a socket as a connection', () => {
@@ -80,7 +184,12 @@ describe('uiToApiWorkflow', () => {
     const shared: UiWorkflow = JSON.parse(JSON.stringify(ui));
     const sampler = shared.nodes.find((node) => node.id === 3)!;
     sampler.inputs!.push({ name: 'seed', type: 'INT', link: 30, widget: { name: 'seed' } });
-    shared.nodes.push({ id: 70, type: 'PrimitiveNode', outputs: [{ links: [30] }], widgets_values: [42, 'fixed'] } as never);
+    shared.nodes.push({
+      id: 70,
+      type: 'PrimitiveNode',
+      outputs: [{ links: [30] }],
+      widgets_values: [42, 'fixed'],
+    } as never);
     shared.links!.push([30, 70, 0, 3, 5, 'INT']);
     sampler.widgets_values = [42, 'fixed', 20, 8, 'euler', 'normal', 1];
 
@@ -197,7 +306,9 @@ describe('a positional list shorter than the widgets', () => {
       output_node: false,
     },
     SaveImage: {
-      input: { required: { images: ['IMAGE', {}], filename_prefix: ['STRING', { default: 'out' }] } },
+      input: {
+        required: { images: ['IMAGE', {}], filename_prefix: ['STRING', { default: 'out' }] },
+      },
       output: [],
       output_node: true,
     },

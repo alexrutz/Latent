@@ -87,7 +87,8 @@ export interface InputOptions {
   dynamicPrompts?: boolean;
   tooltip?: string;
   image_upload?: boolean;
-  control_after_generate?: boolean;
+  /** `true`, or the starting mode (`'fixed'`, `'randomize'`…) as the newer node API writes it. */
+  control_after_generate?: boolean | string;
   [key: string]: unknown;
 }
 

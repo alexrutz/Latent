@@ -137,8 +137,13 @@ const EDITOR_ONLY = new Set([
 const RELAY = 'Mute / Bypass Relay (rgthree)';
 const REPEATER = 'Mute / Bypass Repeater (rgthree)';
 
-/** The extra widget ComfyUI adds after a seed, which the API format has no field for. */
-const SEED_CONTROLS = new Set(['fixed', 'increment', 'decrement', 'randomize']);
+/**
+ * The extra widget ComfyUI adds after a seed, which the API format has no field for.
+ *
+ * `increment-wrap` is offered only after a combo, which cycles through its
+ * options instead of counting.
+ */
+const SEED_CONTROLS = new Set(['fixed', 'increment', 'decrement', 'randomize', 'increment-wrap']);
 
 /** Where a subgraph's inputs come in, and its outputs go out. */
 const SUBGRAPH_IN = -10;
@@ -990,24 +995,44 @@ function walkWidgets(
         continue;
       }
 
-      // The control that follows a seed: consume it so the next widget lines up.
+      /*
+       * The control that follows a seed: consume it so the next widget lines up.
+       *
+       * Read the way ComfyUI's editor decides to draw one. A declared
+       * `control_after_generate` decides, whatever its value's type: the newer
+       * node API writes the starting mode there (`"fixed"`) rather than `true`,
+       * and a check for `true` alone missed it, so every value after such a
+       * seed was read one input late. Only an input that declares nothing
+       * falls back to its name.
+       */
       const options = Array.isArray(spec)
         ? (spec[1] as Record<string, unknown> | undefined)
         : undefined;
+      const declared = options?.control_after_generate;
       const hasControl =
-        options?.control_after_generate === true || own === 'seed' || own === 'noise_seed';
+        declared !== undefined && declared !== null
+          ? Boolean(declared)
+          : own === 'seed' || own === 'noise_seed';
       if (
         hasControl &&
         typeof values[index] === 'string' &&
         SEED_CONTROLS.has(values[index] as string)
       ) {
         index += 1;
+        // A combo with a control also gets a filter for the values it cycles
+        // through, saved straight after the control.
+        if (isComboSpec(spec) && typeof values[index] === 'string') index += 1;
       }
     }
   };
   walk(specs, '');
 
   return { assigned, consumed: index, short };
+}
+
+/** A choice from a list: the old `[options]` form or the newer `COMBO` type. */
+function isComboSpec(spec: unknown): boolean {
+  return Array.isArray(spec) && (Array.isArray(spec[0]) || spec[0] === 'COMBO');
 }
 
 /** ComfyUI's dynamic combo: a choice whose options each declare inputs of their own. */
