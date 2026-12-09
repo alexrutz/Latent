@@ -500,6 +500,19 @@ export const objectInfoFixture: ObjectInfo = {
     output: ['VIDEO'],
     input: { required: { file: [['a-clip.webm'], { video_upload: true }] } },
   },
+  /** Core's trim: its id has a space in it, and its display name is "Trim Video". */
+  'Video Slice': {
+    display_name: 'Trim Video',
+    output: ['VIDEO'],
+    input: {
+      required: {
+        video: ['VIDEO'],
+        start_time: ['FLOAT', { default: 0, min: -100000, max: 100000, step: 0.001 }],
+        duration: ['FLOAT', { default: 0, min: 0, step: 0.001 }],
+        strict_duration: ['BOOLEAN', { default: false }],
+      },
+    },
+  },
   ConcatenateVideo: {
     display_name: 'Concatenate Video',
     output: ['VIDEO'],

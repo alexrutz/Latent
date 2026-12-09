@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -151,7 +151,7 @@ async function dismissResult(page: Page) {
  */
 async function openModule(
   page: Page,
-  label: 'Blocks' | 'Models' | 'Random' | 'Monitor' | 'Supervisor' | 'Study',
+  label: 'Blocks' | 'Models' | 'Random' | 'Monitor' | 'Supervisor' | 'Study' | 'Cut',
 ) {
   // Supervisor is a tab of its own; the rest are behind More.
   const tab = page.getByRole('link', { name: label, exact: true });
@@ -8054,6 +8054,105 @@ test.describe('generating video', () => {
     await page.getByRole('button', { name: 'Close' }).click();
     await expect(page.getByTestId('video-placeholder')).toHaveCount(0);
     await page.screenshot({ path: 'test-results/87-video-poster.png' });
+  });
+
+  /**
+   * The cutter: two cuts, the middle dropped, exported through ComfyUI.
+   *
+   * The mock's clips are only containers, with no frames to decode, so the
+   * one being cut is served as a real four-second WebM: placing a cut needs
+   * a player that knows how long the clip is.
+   */
+  test('cuts a clip into parts, drops one, and exports the rest', async ({ page }) => {
+    await renderClip(page, 'LTXV', ltxVideoGguf, 'a paper boat to cut');
+    const clip = readFileSync(new URL('./fixtures/four-seconds.webm', import.meta.url));
+    // In byte ranges, as /api/view serves it: without them a clip cannot be seeked.
+    await page.route(/\/api\/view\?.*filename=Latent_[^&]*\.webm/, (route) => {
+      const range = /bytes=(\d+)-(\d*)/.exec(route.request().headers()['range'] ?? '');
+      if (!range) {
+        return route.fulfill({
+          status: 200,
+          headers: { 'content-type': 'video/webm', 'accept-ranges': 'bytes' },
+          body: clip,
+        });
+      }
+      const start = Number(range[1]);
+      const end = range[2] ? Math.min(Number(range[2]), clip.length - 1) : clip.length - 1;
+      return route.fulfill({
+        status: 206,
+        headers: {
+          'content-type': 'video/webm',
+          'accept-ranges': 'bytes',
+          'content-range': `bytes ${start}-${end}/${clip.length}`,
+        },
+        body: clip.subarray(start, end + 1),
+      });
+    });
+
+    await open(page, '/');
+    await openModule(page, 'Cut');
+    await expect(page.getByRole('heading', { name: 'Cut' })).toBeVisible();
+    await page.getByRole('button', { name: 'Cut a paper boat to cut' }).click();
+
+    await expect(page.getByTestId('cut-time')).toHaveText(/\/ 0:04\.0$/);
+    const timeline = page.getByTestId('cut-timeline');
+    const box = (await timeline.boundingBox())!;
+    const at = (fraction: number) =>
+      timeline.click({ position: { x: box.width * fraction, y: box.height / 2 } });
+
+    // Two cuts, at about a quarter and three quarters of the way.
+    await at(0.25);
+    await page.getByRole('button', { name: '✂︎ Cut here' }).click();
+    await at(0.75);
+    await page.getByRole('button', { name: '✂︎ Cut here' }).click();
+    await expect(page.getByTestId('cut-marker')).toHaveCount(2);
+    await expect(page.getByTestId('cut-part')).toHaveCount(3);
+
+    // The middle part dropped.
+    await page.getByRole('switch', { name: 'Keep part 2' }).click();
+    await expect(page.getByTestId('cut-part').nth(1)).toHaveAttribute('data-keep', 'false');
+    await expect(page.getByTestId('cut-summary')).toHaveText(/^2 of 3 parts · 0:02\.\d$/);
+
+    // A cut chosen, removed, and made again.
+    await page.getByRole('slider', { name: 'Cut 2' }).focus();
+    await expect(page.getByTestId('cut-selected')).toContainText('Cut 2 at');
+    await page.getByRole('button', { name: 'Remove cut' }).click();
+    await expect(page.getByTestId('cut-marker')).toHaveCount(1);
+    // Removing a cut never quietly drops footage: the joined part is kept.
+    await expect(page.getByTestId('cut-part').nth(1)).toHaveAttribute('data-keep', 'true');
+    await at(0.75);
+    await page.getByRole('button', { name: '✂︎ Cut here' }).click();
+    await expect(page.getByTestId('cut-part')).toHaveCount(3);
+    await page.getByRole('switch', { name: 'Keep part 2' }).click();
+    await expect(page.getByTestId('cut-summary')).toHaveText(/^2 of 3 parts/);
+    await page.screenshot({ path: 'test-results/cut-editor.png' });
+
+    // The cuts survive leaving and coming back.
+    await page.reload();
+    await expect(page.getByTestId('cut-part')).toHaveCount(3);
+
+    await page.getByRole('button', { name: 'Export the cut' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Sent to ComfyUI' })).toBeVisible();
+    await expect
+      .poll(
+        async () =>
+          withApi(async (ctx) => {
+            const page = (await (await ctx.get('/api/gallery')).json()) as {
+              items: { title: string; images: { kind: string }[] }[];
+            };
+            const cut = page.items.find((item) => item.title.includes('— cut:'));
+            return cut ? `${cut.title.split(' — ')[1]} ${cut.images[0]?.kind}` : null;
+          }),
+        { timeout: 60_000 },
+      )
+      .toMatch(/^cut: 2 parts, 0:02\.\d video$/);
+
+    // And the viewer offers Cut for a clip, in place of Upscale.
+    await open(page, '/gallery');
+    await page.getByTestId('video-placeholder').last().click();
+    await expect(page.getByRole('button', { name: 'Upscale' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Cut', exact: true }).click();
+    await expect(page).toHaveURL(/\/cut\?f=Latent_/);
   });
 });
 

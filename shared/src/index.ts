@@ -33,3 +33,4 @@ export * from './markdown.js';
 export * from './promptDiff.js';
 export * from './workflowSwitches.js';
 export * from './script.js';
+export * from './videoCut.js';

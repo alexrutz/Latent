@@ -46,6 +46,7 @@ import { registerQueueRoutes } from './routes/queue.js';
 import { registerModelRoutes } from './routes/models.js';
 import { registerSupervisorRoutes } from './routes/supervisor.js';
 import { registerScriptRoutes } from './routes/scripts.js';
+import { registerCutRoutes } from './routes/cut.js';
 import { registerSystemRoutes } from './routes/system.js';
 import { registerSystemPromptRoutes } from './routes/systemPrompts.js';
 import { registerTasteRoutes } from './routes/taste.js';
@@ -326,6 +327,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<BuiltAp
   registerStudyRoutes(app, ctx);
   registerSupervisorRoutes(app, ctx);
   registerScriptRoutes(app, ctx);
+  registerCutRoutes(app, ctx);
 
   /**
    * Installing a new version, when the routes are wanted at all.

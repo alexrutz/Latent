@@ -31,6 +31,8 @@ export function registerGalleryRoutes(app: FastifyInstance, ctx: AppContext): vo
       workflowId?: string;
       minRating?: string;
       sort?: string;
+      /** `video` for clips only: the cutter's picker. */
+      kind?: string;
     };
   }>('/api/gallery', async (request) => {
     const limit = Number(request.query.limit ?? 30);
@@ -42,6 +44,7 @@ export function registerGalleryRoutes(app: FastifyInstance, ctx: AppContext): vo
       workflowId: request.query.workflowId ?? null,
       minRating: Number.isFinite(minRating) ? minRating : 0,
       sort: sort && SORTS.has(sort) ? sort : 'newest',
+      ...(request.query.kind === 'video' ? { kind: 'video' as const } : {}),
     });
     return page satisfies GalleryPage;
   });
@@ -59,47 +62,47 @@ export function registerGalleryRoutes(app: FastifyInstance, ctx: AppContext): vo
    * image is one the user wants to keep, and keeping it means holding the bytes
    * locally rather than a reference into a rented machine's filesystem.
    */
-  app.put<{ Params: { id: string }; Body: { image?: ComfyImageRef & { id?: number }; rating?: number } }>(
-    '/api/gallery/:id/rating',
-    async (request, reply) => {
-      const record = ctx.store.getGeneration(request.params.id);
-      if (!record) return reply.code(404).send({ error: 'Generation not found' });
+  app.put<{
+    Params: { id: string };
+    Body: { image?: ComfyImageRef & { id?: number }; rating?: number };
+  }>('/api/gallery/:id/rating', async (request, reply) => {
+    const record = ctx.store.getGeneration(request.params.id);
+    if (!record) return reply.code(404).send({ error: 'Generation not found' });
 
-      const { image, rating } = request.body ?? {};
-      if (!image?.filename) return reply.code(400).send({ error: 'Which image?' });
-      if (typeof rating !== 'number' || rating < 0 || rating > 5) {
-        return reply.code(400).send({ error: 'Rating must be between 0 and 5' });
+    const { image, rating } = request.body ?? {};
+    if (!image?.filename) return reply.code(400).send({ error: 'Which image?' });
+    if (typeof rating !== 'number' || rating < 0 || rating > 5) {
+      return reply.code(400).send({ error: 'Rating must be between 0 and 5' });
+    }
+
+    const row = ctx.store.findImage(image, record.id);
+    if (!row) return reply.code(404).send({ error: 'That image is not in the gallery' });
+
+    ctx.store.setImageRating(row.id, rating);
+
+    if (rating > 0 && !row.archived_path) {
+      if (!ctx.vault.isUnlocked) {
+        return reply.code(423).send({ error: new VaultLockedError().message, locked: true });
       }
-
-      const row = ctx.store.findImage(image, record.id);
-      if (!row) return reply.code(404).send({ error: 'That image is not in the gallery' });
-
-      ctx.store.setImageRating(row.id, rating);
-
-      if (rating > 0 && !row.archived_path) {
-        if (!ctx.vault.isUnlocked) {
-          return reply.code(423).send({ error: new VaultLockedError().message, locked: true });
-        }
-        try {
-          await ctx.archive.capture(ctx.orchestrator.client, row.id, image);
-        } catch (error) {
-          // The rating is saved either way — losing the star because the box
-          // went away would be the worst of both worlds. Say what happened.
-          app.log.warn({ err: error }, 'Could not archive a rated image');
-          return reply.code(207).send({
-            ...ctx.store.getGeneration(request.params.id),
-            warning:
-              'Rating saved, but the image could not be copied locally — ComfyUI did not answer. ' +
-              'It will not survive that instance being destroyed.',
-          });
-        }
+      try {
+        await ctx.archive.capture(ctx.orchestrator.client, row.id, image);
+      } catch (error) {
+        // The rating is saved either way — losing the star because the box
+        // went away would be the worst of both worlds. Say what happened.
+        app.log.warn({ err: error }, 'Could not archive a rated image');
+        return reply.code(207).send({
+          ...ctx.store.getGeneration(request.params.id),
+          warning:
+            'Rating saved, but the image could not be copied locally — ComfyUI did not answer. ' +
+            'It will not survive that instance being destroyed.',
+        });
       }
+    }
 
-      // Rating back to zero deliberately keeps the file: a mis-tap should not
-      // silently delete a picture. Settings has an explicit prune action.
-      return ctx.store.getGeneration(request.params.id);
-    },
-  );
+    // Rating back to zero deliberately keeps the file: a mis-tap should not
+    // silently delete a picture. Settings has an explicit prune action.
+    return ctx.store.getGeneration(request.params.id);
+  });
 
   /**
    * Manually override how many grid cells an image occupies.
@@ -215,40 +218,40 @@ export function registerGalleryRoutes(app: FastifyInstance, ctx: AppContext): vo
    * rating does — copied into the local archive, never swept — and says nothing
    * about quality.
    */
-  app.put<{ Params: { id: string }; Body: { image?: ComfyImageRef & { id?: number }; kept?: boolean } }>(
-    '/api/gallery/:id/keep',
-    async (request, reply) => {
-      const record = ctx.store.getGeneration(request.params.id);
-      if (!record) return reply.code(404).send({ error: 'Generation not found' });
+  app.put<{
+    Params: { id: string };
+    Body: { image?: ComfyImageRef & { id?: number }; kept?: boolean };
+  }>('/api/gallery/:id/keep', async (request, reply) => {
+    const record = ctx.store.getGeneration(request.params.id);
+    if (!record) return reply.code(404).send({ error: 'Generation not found' });
 
-      const { image, kept = true } = request.body ?? {};
-      if (!image?.filename) return reply.code(400).send({ error: 'Which image?' });
+    const { image, kept = true } = request.body ?? {};
+    if (!image?.filename) return reply.code(400).send({ error: 'Which image?' });
 
-      const row = ctx.store.findImage(image, record.id);
-      if (!row) return reply.code(404).send({ error: 'That image is not in the gallery' });
+    const row = ctx.store.findImage(image, record.id);
+    if (!row) return reply.code(404).send({ error: 'That image is not in the gallery' });
 
-      ctx.store.setImageKept(row.id, kept);
+    ctx.store.setImageKept(row.id, kept);
 
-      if (kept && !row.archived_path) {
-        if (!ctx.vault.isUnlocked) {
-          return reply.code(423).send({ error: new VaultLockedError().message, locked: true });
-        }
-        try {
-          await ctx.archive.capture(ctx.orchestrator.client, row.id, image);
-        } catch (error) {
-          app.log.warn({ err: error }, 'Could not archive a kept image');
-          return reply.code(207).send({
-            ...ctx.store.getGeneration(request.params.id),
-            warning:
-              'Kept, but the image could not be copied locally — ComfyUI did not answer. ' +
-              'It will not survive that instance being destroyed.',
-          });
-        }
+    if (kept && !row.archived_path) {
+      if (!ctx.vault.isUnlocked) {
+        return reply.code(423).send({ error: new VaultLockedError().message, locked: true });
       }
+      try {
+        await ctx.archive.capture(ctx.orchestrator.client, row.id, image);
+      } catch (error) {
+        app.log.warn({ err: error }, 'Could not archive a kept image');
+        return reply.code(207).send({
+          ...ctx.store.getGeneration(request.params.id),
+          warning:
+            'Kept, but the image could not be copied locally — ComfyUI did not answer. ' +
+            'It will not survive that instance being destroyed.',
+        });
+      }
+    }
 
-      return ctx.store.getGeneration(request.params.id);
-    },
-  );
+    return ctx.store.getGeneration(request.params.id);
+  });
 
   /**
    * Removes the record from Latent's history only. The image files stay in
@@ -316,30 +319,30 @@ export function registerGalleryRoutes(app: FastifyInstance, ctx: AppContext): vo
    * A batch of four with one good frame is the normal case; being able to
    * remove only the three misses is what keeps the gallery worth scrolling.
    */
-  app.delete<{ Params: { id: string }; Querystring: { filename?: string; subfolder?: string; type?: string } }>(
-    '/api/gallery/:id/image',
-    async (request, reply) => {
-      const record = ctx.store.getGeneration(request.params.id);
-      if (!record) return reply.code(404).send({ error: 'Generation not found' });
+  app.delete<{
+    Params: { id: string };
+    Querystring: { filename?: string; subfolder?: string; type?: string };
+  }>('/api/gallery/:id/image', async (request, reply) => {
+    const record = ctx.store.getGeneration(request.params.id);
+    if (!record) return reply.code(404).send({ error: 'Generation not found' });
 
-      const { filename, subfolder = '', type = 'output' } = request.query ?? {};
-      if (!filename) return reply.code(400).send({ error: 'Which image?' });
+    const { filename, subfolder = '', type = 'output' } = request.query ?? {};
+    if (!filename) return reply.code(400).send({ error: 'Which image?' });
 
-      const row = ctx.store.findImage({ filename, subfolder, type }, record.id);
-      if (!row || row.generation_id !== record.id) {
-        return reply.code(404).send({ error: 'That image is not in this run' });
-      }
+    const row = ctx.store.findImage({ filename, subfolder, type }, record.id);
+    if (!row || row.generation_id !== record.id) {
+      return reply.code(404).send({ error: 'That image is not in this run' });
+    }
 
-      await ctx.archive.forget(row.id, row);
-      ctx.store.deleteImage(row.id);
+    await ctx.archive.forget(row.id, row);
+    ctx.store.deleteImage(row.id);
 
-      // A run with nothing left in it is not a gallery entry any more.
-      const remaining = ctx.store.getGeneration(record.id);
-      if (remaining && remaining.images.length === 0) {
-        ctx.store.deleteGeneration(record.id);
-        return reply.code(204).send();
-      }
-      return remaining;
-    },
-  );
+    // A run with nothing left in it is not a gallery entry any more.
+    const remaining = ctx.store.getGeneration(record.id);
+    if (remaining && remaining.images.length === 0) {
+      ctx.store.deleteGeneration(record.id);
+      return reply.code(204).send();
+    }
+    return remaining;
+  });
 }

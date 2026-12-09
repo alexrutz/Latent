@@ -6,6 +6,7 @@ import { contentTypeOf, mediaKindOf, playsInVideoElement, textOutputLabel } from
 import type { Favorite, GenerationRecord, GridSettings } from '@latent/shared';
 
 import { api, imageUrl } from '../api/client';
+import { cutPath } from '../lib/cutPath';
 import {
   queryKeys,
   useAddFavorite,
@@ -394,14 +395,30 @@ export function ViewerWithActions({
               title={notAStill ? 'img2img takes a still picture' : undefined}
               onClick={() => void sendTo('img2img')}
             />
-            <ViewerAction
-              glyph="⤢"
-              label="Upscale"
-              busy={busy === 'upscale'}
-              disabled={notAStill}
-              title={notAStill ? 'Upscaling takes a still picture' : undefined}
-              onClick={() => void sendTo('upscale')}
-            />
+            {/*
+              A clip is cut, not upscaled: the same cell, so the rows keep
+              their shape whether a picture or a video is on screen.
+            */}
+            {image && playsInVideoElement(image.filename) ? (
+              <ViewerAction
+                glyph="✂︎"
+                label="Cut"
+                title="Cut this clip into parts"
+                onClick={() => {
+                  onClose();
+                  navigate(cutPath(image, record.title || undefined));
+                }}
+              />
+            ) : (
+              <ViewerAction
+                glyph="⤢"
+                label="Upscale"
+                busy={busy === 'upscale'}
+                disabled={notAStill}
+                title={notAStill ? 'Upscaling takes a still picture' : undefined}
+                onClick={() => void sendTo('upscale')}
+              />
+            )}
             {/* Behind a button only where it has to be. In the column beside
                 the picture it is simply below the actions — see `desk`. */}
             {!desk && (

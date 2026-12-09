@@ -7213,6 +7213,50 @@ describe('video workflows', () => {
     // including what a browser is asked to draw — is exercised for real.
     expect(bytes.subarray(0, 6).toString('ascii')).toBe('GIF89a');
   }, 40_000);
+
+  /*
+   * The cutter: a clip from the gallery, the parts to keep, and a run that
+   * exports them through ComfyUI's own video nodes.
+   */
+  it('cuts the kept parts out of a clip and files the result as a run', async () => {
+    const { image } = await renderVideo('Cut source', ltxVideoGguf);
+
+    // The picker's list: only runs with a clip in them.
+    const clips = await json<GalleryPage>(api('/api/gallery?kind=video'));
+    expect(clips.items.length).toBeGreaterThan(0);
+    expect(clips.items.every((item) => item.images.some((i) => i.kind === 'video'))).toBe(true);
+
+    const refused = await api('/api/cut', {
+      method: 'POST',
+      body: JSON.stringify({ source: image, parts: [{ start: 3, end: 1 }], mode: 'join' }),
+    });
+    expect(refused.status).toBe(400);
+
+    const sent = await json<{ generationId?: string; error?: string }>(
+      api('/api/cut', {
+        method: 'POST',
+        body: JSON.stringify({
+          source: { filename: image.filename, subfolder: image.subfolder, type: image.type },
+          parts: [
+            { start: 0, end: 1.5 },
+            { start: 2.5, end: 4 },
+          ],
+          mode: 'join',
+          name: 'Walk, tightened',
+        }),
+      }),
+    );
+    expect(sent.error).toBeUndefined();
+    expect(sent.generationId).toBeTruthy();
+
+    const done = await waitFor(async () => {
+      const record = await json<GenerationRecord>(api(`/api/gallery/${sent.generationId}`));
+      return record.status === 'completed' && record.images.length > 0 ? record : null;
+    }, 20_000);
+    expect(done.title).toBe('Walk, tightened — cut: 2 parts, 0:03.0');
+    expect(done.params.map((param) => param.value)).toEqual(['0:00.0 – 0:01.5', '0:02.5 – 0:04.0']);
+    expect(done.images[0]!.kind).toBe('video');
+  }, 40_000);
 });
 
 /**

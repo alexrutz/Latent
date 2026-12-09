@@ -53,6 +53,8 @@ import type {
   ChatRun,
   EndlessState,
   ProposedBlock,
+  CutRequest,
+  CutResult,
   GalleryPage,
   GallerySort,
   GenerateRequest,
@@ -936,9 +938,12 @@ export const api = {
       workflowId?: string | null;
       minRating?: number;
       sort?: GallerySort;
+      /** `video` lists only runs with a clip in them. */
+      kind?: 'video';
     } = {},
   ) => {
     const query = new URLSearchParams();
+    if (params.kind) query.set('kind', params.kind);
     if (params.cursor) query.set('cursor', params.cursor);
     if (params.limit) query.set('limit', String(params.limit));
     if (params.workflowId) query.set('workflowId', params.workflowId);
@@ -949,6 +954,10 @@ export const api = {
   },
 
   generation: (id: string) => request<GenerationRecord>(`/api/gallery/${id}`),
+
+  /** Export the kept parts of a clip as a ComfyUI run. */
+  cut: (body: CutRequest) =>
+    request<CutResult>('/api/cut', { method: 'POST', body: JSON.stringify(body) }),
 
   deleteGeneration: (id: string) => request<void>(`/api/gallery/${id}`, { method: 'DELETE' }),
   /** Runs that failed without a picture, with their errors. */

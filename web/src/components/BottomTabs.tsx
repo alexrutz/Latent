@@ -57,6 +57,9 @@ export const MORE: Tab[] = [
   // so this is where you come to edit the line, and to see what failed.
   { to: '/queue', label: 'Queue', icon: '≡' },
   { to: '/study', label: 'Study', icon: '⊞' },
+  // ✂ with the text-style selector, so it is a mark like the rest and not
+  // the platform's coloured scissors emoji.
+  { to: '/cut', label: 'Cut', icon: '✂︎' },
 ];
 
 /** Where the "more" tab sits, so Chat keeps the middle. */

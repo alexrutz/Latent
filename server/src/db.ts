@@ -64,6 +64,7 @@ import {
   mediaKindOf,
   normaliseRandomPromptConfig,
   summarizeScript,
+  VIDEO_FILE_EXTENSIONS,
   withBypassSwitches,
 } from '@latent/shared';
 
@@ -1914,6 +1915,8 @@ export class Store {
     /** Only generations holding an image rated at least this highly. */
     minRating?: number;
     sort?: GallerySort;
+    /** Only generations holding a clip a video element can play. */
+    kind?: 'video';
   }): {
     items: GenerationRecord[];
     nextCursor: string | null;
@@ -1955,6 +1958,12 @@ export class Store {
     if (options.workflowId) {
       where.push('workflow_id = ?');
       params.push(options.workflowId);
+    }
+    if (options.kind === 'video') {
+      where.push(
+        `EXISTS (SELECT 1 FROM images WHERE images.generation_id = generations.id AND (${VIDEO_FILE_EXTENSIONS.map(() => 'lower(images.filename) LIKE ?').join(' OR ')}))`,
+      );
+      params.push(...VIDEO_FILE_EXTENSIONS.map((extension) => `%.${extension}`));
     }
     if (options.minRating && options.minRating > 0) {
       where.push(

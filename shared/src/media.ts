@@ -22,6 +22,9 @@ export type MediaKind = 'image' | 'video' | 'audio';
 /** Containers a browser plays in a `<video>` element. */
 const VIDEO_EXTENSIONS = new Set(['mp4', 'm4v', 'webm', 'mkv', 'mov', 'ogv', 'avi']);
 
+/** The containers a `<video>` element plays, for a query that wants clips only. */
+export const VIDEO_FILE_EXTENSIONS: readonly string[] = [...VIDEO_EXTENSIONS];
+
 /**
  * Moving pictures that are still *images* to a browser.
  *
