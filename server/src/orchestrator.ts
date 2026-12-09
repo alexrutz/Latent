@@ -135,6 +135,10 @@ type OutputRef = ComfyImageRef & { kind: MediaKind };
  *
  * `temp` entries are dropped: they are ComfyUI's in-flight previews — and for a
  * video node, the low-quality preview it writes beside the real thing.
+ *
+ * So are `input` entries: a file the run *read*, not one it made. Core's Load
+ * Video reports a preview of the clip it loaded, and filing that put the
+ * uncut source into the gallery beside every cut and every joined film.
  */
 function collectFiles(output: Record<string, unknown> | undefined): OutputRef[] {
   if (!output) return [];
@@ -147,7 +151,7 @@ function collectFiles(output: Record<string, unknown> | undefined): OutputRef[] 
 
     for (const entry of entries as OutputFile[]) {
       if (!entry || typeof entry.filename !== 'string' || entry.filename === '') continue;
-      if (entry.type === 'temp') continue;
+      if (entry.type === 'temp' || entry.type === 'input') continue;
 
       const ref: OutputRef = {
         filename: entry.filename,

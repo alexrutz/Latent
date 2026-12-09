@@ -327,7 +327,27 @@ export function createMockComfy(options: MockComfyOptions = {}): MockComfy {
           isVideoOutputClass(node.class_type) ||
           isAudioOutputClass(node.class_type));
 
-      if (isOutput && isAudioOutputClass(node.class_type)) {
+      if (node.class_type === 'LoadVideo') {
+        /*
+         * Core's Load Video reports a preview of the clip it loaded, as an
+         * `input` file, the way the real node does (`preview_input_video`). It
+         * is what the run read, not what it made, and must not be filed.
+         */
+        const file = String(node.inputs.file ?? '');
+        const cut = file.lastIndexOf('/');
+        const output = {
+          images: [
+            {
+              filename: cut < 0 ? file : file.slice(cut + 1),
+              subfolder: cut < 0 ? '' : file.slice(0, cut),
+              type: 'input',
+            },
+          ],
+          animated: [true],
+        };
+        outputs[nodeId] = output as (typeof outputs)[string];
+        send(clientId, 'executed', { prompt_id: promptId, node: nodeId, output });
+      } else if (isOutput && isAudioOutputClass(node.class_type)) {
         /*
          * A sound node, reported under `audio` the way ComfyUI reports one.
          *

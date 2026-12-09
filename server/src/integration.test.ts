@@ -7255,6 +7255,9 @@ describe('video workflows', () => {
     }, 20_000);
     expect(done.title).toBe('Walk, tightened — cut: 2 parts, 0:03.0');
     expect(done.params.map((param) => param.value)).toEqual(['0:00.0 – 0:01.5', '0:02.5 – 0:04.0']);
+    // Only the export: Load Video's preview of the source is an input, not a result.
+    expect(done.images).toHaveLength(1);
+    expect(done.images[0]!.type).toBe('output');
     expect(done.images[0]!.kind).toBe('video');
   }, 40_000);
 
@@ -7282,6 +7285,8 @@ describe('video workflows', () => {
     }, 20_000);
     // Named after the file, since nothing else was given.
     expect(done.title).toBe('holiday — cut: 1 part, 0:01.5');
+    expect(done.images).toHaveLength(1);
+    expect(done.images[0]!.type).toBe('output');
   }, 40_000);
 });
 
