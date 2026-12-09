@@ -2688,3 +2688,13 @@ export interface WipeResult {
   comfyFiles: number;
   favorites: number;
 }
+
+/** What pressing Restart would do. See `/api/system/restart`. */
+export interface RestartInfo {
+  /** Whether anything will start Latent again once it exits. */
+  restarts: boolean;
+  /** What runs Latent, said for a person: the supervisor's own note. */
+  note: string;
+  /** The services Latent started that are running: stopped, then brought back. */
+  services: string[];
+}

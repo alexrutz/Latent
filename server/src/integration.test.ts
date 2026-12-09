@@ -9208,3 +9208,66 @@ describe('a favourite as somewhere to load from', () => {
     expect(response.status).toBe(404);
   });
 });
+
+describe('restarting Latent', () => {
+  it('refuses where nothing would start it again, then restarts when told to', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'latent-restart-'));
+    const exits: number[] = [];
+    const saved = { ...process.env };
+    // Nothing that restarts a process: no launcher, pm2 or systemd here.
+    delete process.env.LATENT_LAUNCHER;
+    delete process.env.pm_id;
+    delete process.env.INVOCATION_ID;
+    const own = await buildApp(
+      {
+        comfyUrl: 'http://127.0.0.1:9',
+        dbPath: join(dir, 'restart.db'),
+        dataDir: dir,
+        archiveDir: join(dir, 'archive'),
+        webDir: join(dir, 'no-web'),
+        password: null,
+        logLevel: 'silent',
+      },
+      { exit: (code) => exits.push(code) },
+    );
+    try {
+      const claim = await own.app.inject({
+        method: 'POST',
+        url: '/api/auth/setup',
+        payload: { password: 'restart me' },
+      });
+      const cookie = String(claim.headers['set-cookie'] ?? '').split(';')[0]!;
+      const headers = { cookie };
+      const info = await own.app.inject({ method: 'GET', url: '/api/system/restart', headers });
+      const body = info.json() as { restarts: boolean; services: string[] };
+      expect(body.services).toEqual([]);
+
+      if (!body.restarts) {
+        const refused = await own.app.inject({
+          method: 'POST',
+          url: '/api/system/restart',
+          payload: {},
+          headers,
+        });
+        expect(refused.statusCode).toBe(409);
+        expect(refused.json()).toMatchObject({ needsForce: true });
+      }
+
+      process.env.LATENT_LAUNCHER = '1';
+      const ok = await own.app.inject({
+        method: 'POST',
+        url: '/api/system/restart',
+        payload: {},
+        headers,
+      });
+      expect(ok.statusCode).toBe(200);
+      await waitFor(async () => (exits.length > 0 ? exits : null), 5_000);
+      // The code that asks the launcher to start it again, after a clean close.
+      expect(exits).toEqual([75]);
+    } finally {
+      process.env = saved;
+      await own.app.close().catch(() => undefined);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

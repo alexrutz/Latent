@@ -3595,6 +3595,31 @@ export class Store {
     return settings as unknown as AppSettings;
   }
 
+  /**
+   * The services to start again after Latent restarts itself: the ones that
+   * were running when it went down. Kept in the settings table under a key
+   * that is not a setting, so it is never served, and read once.
+   */
+  setResumeServices(ids: string[]): void {
+    this.db
+      .prepare(
+        `INSERT INTO settings (key, value) VALUES ('resumeServices', ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      )
+      .run(JSON.stringify(ids));
+  }
+
+  /** The services a restart left to bring back, forgotten as they are read. */
+  takeResumeServices(): string[] {
+    const row = this.db
+      .prepare<[], { value: string }>("SELECT value FROM settings WHERE key = 'resumeServices'")
+      .get();
+    if (!row) return [];
+    this.db.prepare("DELETE FROM settings WHERE key = 'resumeServices'").run();
+    const ids = parseJson<unknown>(row.value, []);
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+  }
+
   updateSettings(patch: Partial<AppSettings>): AppSettings {
     const upsert = this.db.prepare(
       `INSERT INTO settings (key, value) VALUES (?, ?)

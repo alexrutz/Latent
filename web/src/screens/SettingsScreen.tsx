@@ -82,6 +82,7 @@ import { WipeMedia } from '../components/WipeMedia';
 import { FormPreview } from '../components/FormPreview';
 import { ArrangementButton } from '../components/FieldArrangement';
 import { UpdateSection } from '../components/UpdateSoftware';
+import { RestartSection } from '../components/RestartLatent';
 import { WanderSetup } from '../components/WanderSetup';
 import { Button, Card, cn, ErrorNote, Row, Sheet, Spinner } from '../components/ui';
 import { useDesk } from '../state/layout';
@@ -1163,6 +1164,7 @@ export function SettingsScreen() {
           <>
             {/* Software --------------------------------------------------- */}
             {status.data?.updateEnabled && <UpdateSection />}
+            <RestartSection />
 
             {/* Maintenance ------------------------------------------------ */}
             {status.data?.terminalEnabled && (

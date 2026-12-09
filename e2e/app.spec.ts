@@ -9953,3 +9953,27 @@ test.describe('a form arranged in ComfyUI', () => {
     expect(saved.overrides['4.width']).toBeUndefined();
   });
 });
+
+test.describe('restarting Latent', () => {
+  /*
+   * Only as far as the confirmation: pressing it for real would restart the
+   * server this run is talking to. The restart itself is covered by the
+   * server's own tests, with the process exit stubbed out.
+   */
+  test('offers a restart in System settings, and asks first', async ({ page }) => {
+    await open(page, '/settings?in=system');
+    const section = page.locator('section').filter({
+      has: page.getByRole('heading', { name: 'Restart' }),
+    });
+    await expect(section).toBeVisible();
+    await section.getByRole('button', { name: /^(Restart Latent|Stop Latent…)$/ }).click();
+    await expect(
+      section.getByRole('button', { name: /^(Restart now|Stop Latent)$/ }),
+    ).toBeVisible();
+    await page.screenshot({ path: 'test-results/restart-latent.png' });
+    await section.getByRole('button', { name: 'Cancel' }).click();
+    await expect(section.getByRole('button', { name: /^(Restart now|Stop Latent)$/ })).toHaveCount(
+      0,
+    );
+  });
+});

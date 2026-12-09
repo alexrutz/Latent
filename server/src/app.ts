@@ -15,7 +15,7 @@ import { Importer } from './importer.js';
 import { InputLibrary } from './inputLibrary.js';
 import { PasswordGate } from './gate.js';
 import { Taste } from './taste.js';
-import { readBuiltCommit, Updater } from './update.js';
+import { readBuiltCommit, RESTART_EXIT_CODE, Updater } from './update.js';
 import { Vault } from './vault.js';
 import { plainConnection, type ConnectionConfig } from './comfy/connection.js';
 import { loadConfig, projectRoot, type Config } from './config.js';
@@ -119,7 +119,18 @@ export interface BuiltApp {
   config: Config;
 }
 
-export async function buildApp(overrides: Partial<Config> = {}): Promise<BuiltApp> {
+export interface BuildHooks {
+  /**
+   * How the process ends for a restart. `process.exit` normally; a test
+   * passes its own, so pressing Restart does not end the test run.
+   */
+  exit?: (code: number) => void;
+}
+
+export async function buildApp(
+  overrides: Partial<Config> = {},
+  hooks: BuildHooks = {},
+): Promise<BuiltApp> {
   const config = { ...loadConfig(), ...overrides };
 
   /*
@@ -307,7 +318,22 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<BuiltAp
   });
 
   const chatEngine = registerChatRoutes(app, ctx);
-  registerSystemRoutes(app, ctx);
+  /*
+   * Restarting: the same for the Restart button and for an installed update.
+   *
+   * The services running now are written down first, because closing stops
+   * every one of them (see the onClose hook) and the next process should bring
+   * them back. Then a clean close, and the exit code that asks whatever runs
+   * Latent (its launcher, pm2, systemd, Docker) to start it again.
+   */
+  const restartLatent = async () => {
+    app.log.warn('Restarting Latent.');
+    store.setResumeServices(supervisor.runningServiceIds());
+    await app.close();
+    (hooks.exit ?? ((code: number) => process.exit(code)))(RESTART_EXIT_CODE);
+  };
+
+  registerSystemRoutes(app, ctx, { restart: restartLatent });
   registerModelRoutes(app, ctx);
   registerConnectionRoutes(app, ctx);
   registerWorkflowRoutes(app, ctx);
@@ -337,7 +363,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<BuiltAp
    * from outside, and running it needs the password a second time regardless.
    * `LATENT_UPDATE=0` removes it for anyone who would rather it did not exist.
    */
-  if (config.updateEnabled) registerUpdateRoutes(app, ctx);
+  if (config.updateEnabled) registerUpdateRoutes(app, ctx, { restart: restartLatent });
 
   /**
    * The shell. Registered only when explicitly enabled — a route that does not
@@ -419,7 +445,7 @@ export async function buildApp(overrides: Partial<Config> = {}): Promise<BuiltAp
    * because it happened to be installed there would be a nasty surprise; one
    * that brings back the two you told it to is the point.
    */
-  supervisor.startAutomatic();
+  supervisor.startAutomatic(store.takeResumeServices());
 
   return { app, ctx, config };
 }

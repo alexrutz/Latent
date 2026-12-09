@@ -54,6 +54,7 @@ import type {
   EndlessState,
   ProposedBlock,
   CutRequest,
+  RestartInfo,
   CutResult,
   GalleryPage,
   GallerySort,
@@ -619,6 +620,16 @@ export const api = {
    * again — the detection is a guess, and not being able to overrule it would
    * be the more annoying of the two failures.
    */
+  /** What pressing Restart would do. */
+  restartInfo: () => request<RestartInfo>('/api/system/restart'),
+
+  /** Restart Latent. `force` where nothing would start it again: then it stops. */
+  restartLatent: (force = false) =>
+    request<{ ok: true }>('/api/system/restart', {
+      method: 'POST',
+      body: JSON.stringify({ force }),
+    }),
+
   restartForUpdate: (force = false) =>
     request<{ ok: true }>('/api/update/restart', {
       method: 'POST',

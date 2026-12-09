@@ -1,12 +1,58 @@
 import type { FastifyInstance } from 'fastify';
 
 import { LATENT_API_VERSION } from '@latent/shared';
-import type { AppInfo, AppSettings, StatusResponse } from '@latent/shared';
+import type { AppInfo, AppSettings, RestartInfo, StatusResponse } from '@latent/shared';
 
 import { fetchOllamaModels, ollamaUrlFor } from '../ollama.js';
+import { detectSupervisor } from '../update.js';
 import type { AppContext } from './context.js';
 
-export function registerSystemRoutes(app: FastifyInstance, ctx: AppContext): void {
+export interface SystemRouteOptions {
+  /** Closes Latent and exits so it is started again. See `buildApp`. */
+  restart?: () => Promise<void>;
+}
+
+export function registerSystemRoutes(
+  app: FastifyInstance,
+  ctx: AppContext,
+  options: SystemRouteOptions = {},
+): void {
+  /**
+   * What pressing Restart would do: whether anything will start Latent
+   * again, and which of the services it started will stop and come back.
+   */
+  app.get('/api/system/restart', async (): Promise<RestartInfo> => {
+    const supervisor = detectSupervisor();
+    const running = new Set(ctx.supervisor.runningServiceIds());
+    return {
+      restarts: supervisor.restarts,
+      note: supervisor.note,
+      services: ctx.store
+        .listServices()
+        .filter((service) => running.has(service.id))
+        .map((service) => service.name),
+    };
+  });
+
+  /**
+   * Restart Latent.
+   *
+   * Refused where nothing would start it again, since there the button is a
+   * stop button, unless `force` says that is understood. Answered before the
+   * process goes, so the page can tell "restarting" from "crashed".
+   */
+  app.post<{ Body: { force?: boolean } }>('/api/system/restart', async (request, reply) => {
+    const supervisor = detectSupervisor();
+    if (!supervisor.restarts && request.body?.force !== true) {
+      return reply.code(409).send({ error: supervisor.note, needsForce: true });
+    }
+    const restart = options.restart;
+    if (!restart) return reply.code(501).send({ error: 'Restarting is not available here.' });
+    void reply.send({ ok: true });
+    setTimeout(() => void restart(), 250);
+    return reply;
+  });
+
   /**
    * Unauthenticated on purpose: the login and setup screens need to know which
    * of the two to render before anyone can possibly be authenticated.
@@ -86,47 +132,50 @@ export function registerSystemRoutes(app: FastifyInstance, ctx: AppContext): voi
     return { ok: true };
   });
 
-  app.post<{ Body: { password?: string; issueToken?: boolean } }>('/api/auth/login', async (request, reply) => {
-    if (ctx.auth.setupRequired) {
-      return reply.code(409).send({ error: 'This server has not been set up yet.' });
-    }
+  app.post<{ Body: { password?: string; issueToken?: boolean } }>(
+    '/api/auth/login',
+    async (request, reply) => {
+      if (ctx.auth.setupRequired) {
+        return reply.code(409).send({ error: 'This server has not been set up yet.' });
+      }
 
-    const clientKey = request.ip;
-    if (!ctx.auth.registerLoginAttempt(clientKey)) {
-      return reply.code(429).send({ error: 'Too many attempts. Wait a minute and try again.' });
-    }
+      const clientKey = request.ip;
+      if (!ctx.auth.registerLoginAttempt(clientKey)) {
+        return reply.code(429).send({ error: 'Too many attempts. Wait a minute and try again.' });
+      }
 
-    if (!ctx.auth.checkPassword(request.body?.password)) {
-      // Slow down guessing without holding a connection open long.
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      return reply.code(401).send({ error: 'Incorrect password' });
-    }
+      if (!ctx.auth.checkPassword(request.body?.password)) {
+        // Slow down guessing without holding a connection open long.
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        return reply.code(401).send({ error: 'Incorrect password' });
+      }
 
-    ctx.auth.clearLoginAttempts(clientKey);
-    // Signing in is what unseals the archive: the key is derived from the
-    // password and only ever held in memory, so a restarted server stays
-    // locked until somebody actually logs in.
-    if (typeof request.body?.password === 'string') {
-      ctx.vault.unlock(request.body.password);
-      // The settings files are encrypted under the same password, and this is
-      // the first moment they can be read.
-      ctx.stateFiles.unlock(request.body.password);
-    }
-    ctx.auth.setSession(reply);
+      ctx.auth.clearLoginAttempts(clientKey);
+      // Signing in is what unseals the archive: the key is derived from the
+      // password and only ever held in memory, so a restarted server stays
+      // locked until somebody actually logs in.
+      if (typeof request.body?.password === 'string') {
+        ctx.vault.unlock(request.body.password);
+        // The settings files are encrypted under the same password, and this is
+        // the first moment they can be read.
+        ctx.stateFiles.unlock(request.body.password);
+      }
+      ctx.auth.setSession(reply);
 
-    /*
-     * The token, only when it is asked for.
-     *
-     * The cookie is `httpOnly` so that script on the page cannot read it, and
-     * handing the same secret back in the response body to everybody would
-     * throw that away — the browser would be one XSS from a credential it was
-     * specifically arranged not to be able to see. A native client has no page
-     * and no script and does have to hold it, so it says so.
-     */
-    return request.body?.issueToken === true
-      ? { ok: true as const, token: ctx.auth.issueToken() ?? '' }
-      : { ok: true as const };
-  });
+      /*
+       * The token, only when it is asked for.
+       *
+       * The cookie is `httpOnly` so that script on the page cannot read it, and
+       * handing the same secret back in the response body to everybody would
+       * throw that away — the browser would be one XSS from a credential it was
+       * specifically arranged not to be able to see. A native client has no page
+       * and no script and does have to hold it, so it says so.
+       */
+      return request.body?.issueToken === true
+        ? { ok: true as const, token: ctx.auth.issueToken() ?? '' }
+        : { ok: true as const };
+    },
+  );
 
   /**
    * What this server is, for a client that was not served by it.

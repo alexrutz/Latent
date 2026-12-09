@@ -323,10 +323,24 @@ export class Supervisor {
     this.stop(config.id);
   }
 
-  /** Start everything that asked to be started with Latent. */
-  startAutomatic(): void {
+  /** The services with a process running right now, for a restart to bring back. */
+  runningServiceIds(): string[] {
+    return [...this.tracked.entries()]
+      .filter(([, tracked]) => tracked.running !== null)
+      .map(([id]) => id);
+  }
+
+  /**
+   * Start everything that asked to be started with Latent, and `resumed`:
+   * the services that were running when Latent restarted itself.
+   *
+   * A restart stops every service Latent started (see `stopAll`). Bringing
+   * back only the ones set to start with Latent would leave a ComfyUI that
+   * was started by hand down after pressing Restart, which nobody asked for.
+   */
+  startAutomatic(resumed: string[] = []): void {
     for (const config of this.store.listServices()) {
-      if (!config.autoStart) continue;
+      if (!config.autoStart && !resumed.includes(config.id)) continue;
       const failure = this.start(config);
       if (failure) this.log.warn({ service: config.name }, `Could not auto-start: ${failure}`);
     }

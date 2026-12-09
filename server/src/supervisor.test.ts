@@ -319,3 +319,32 @@ describe('forgetting', () => {
     expect(subject.statusOf(config).state).toBe('stopped');
   });
 });
+
+describe('coming back after Latent restarts itself', () => {
+  it('starts again what was running, not only what starts with Latent', async () => {
+    const db = store();
+    const byHand = service({ id: 'by-hand', root: root('import time\ntime.sleep(30)\n') });
+    const idle = service({ id: 'idle', root: root('import time\ntime.sleep(30)\n') });
+    db.insertService(byHand);
+    db.insertService(idle);
+
+    const before = new Supervisor(db, quiet as never);
+    before.start(byHand);
+    expect(before.runningServiceIds()).toEqual(['by-hand']);
+    db.setResumeServices(before.runningServiceIds());
+    before.stopAll();
+    await until(() => !isUp(before.statusOf(byHand).state));
+
+    // The next process: what was running comes back, and the list is spent.
+    const after = new Supervisor(db, quiet as never);
+    after.startAutomatic(db.takeResumeServices());
+    expect(after.statusOf(byHand).state).toBe('running');
+    expect(after.statusOf(idle).state).toBe('stopped');
+    expect(db.takeResumeServices()).toEqual([]);
+    // Not a setting: never served with the rest of them.
+    expect('resumeServices' in db.getSettings()).toBe(false);
+
+    after.stopAll();
+    await until(() => !isUp(after.statusOf(byHand).state));
+  });
+});
