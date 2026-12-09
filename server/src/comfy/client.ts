@@ -403,6 +403,33 @@ export class ComfyClient {
     return this.request('/comfyllama/browse/thumb', { query: { root, path } });
   }
 
+  /**
+   * A clip or a sound from a browsable folder, as itself and in byte ranges.
+   *
+   * Bounded like `view`: a minute for the far end to answer, then as long as
+   * the file takes, so a long clip is not cut off partway through.
+   */
+  async browseFile(
+    root: string,
+    path: string,
+    headers?: Record<string, string>,
+  ): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(new DOMException('ComfyUI did not answer in time', 'TimeoutError')),
+      VIEW_ANSWER_MS,
+    );
+    try {
+      return await this.request('/comfyllama/browse/file', {
+        query: { root, path },
+        ...(headers ? { headers } : {}),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /** True when the server answered a cheap request. Used for the status pill. */
   async ping(): Promise<boolean> {
     try {

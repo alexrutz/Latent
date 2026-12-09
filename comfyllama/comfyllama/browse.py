@@ -246,6 +246,36 @@ def split_reference(reference: str) -> Tuple[str, str]:
     return root, relative
 
 
+#: Content types for the clips and sounds a browser plays, where the platform's
+#: own table may not know them (Windows' rarely knows `.webm` or `.mkv`).
+MEDIA_TYPES = {
+    ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime",
+    ".webm": "video/webm", ".mkv": "video/x-matroska", ".ogv": "video/ogg",
+    ".avi": "video/x-msvideo", ".mpg": "video/mpeg", ".mpeg": "video/mpeg",
+    ".wav": "audio/wav", ".mp3": "audio/mpeg", ".flac": "audio/flac",
+    ".ogg": "audio/ogg", ".opus": "audio/ogg", ".oga": "audio/ogg",
+    ".m4a": "audio/mp4", ".aac": "audio/aac", ".weba": "audio/webm",
+}
+
+
+def media_file(root_key: str, relative: str) -> Tuple[str, str]:
+    """A clip or a sound to play, as its path and content type, or `BrowseError`.
+
+    The one place this browser hands out a file's own bytes rather than a
+    re-encoded thumbnail, so it is narrower than everything else: a file, under
+    an allowed root by `resolve`'s rules, with a video or audio extension. A
+    picture, a text file or anything else is refused, so this cannot be used to
+    read files in general just because they sit in a browsable folder.
+    """
+    path = resolve(root_key, relative)
+    if not os.path.isfile(path):
+        raise BrowseError("That is not a file.")
+    extension = os.path.splitext(path)[1].lower()
+    if extension == ".gif" or extension not in (VIDEO_EXTENSIONS | AUDIO_EXTENSIONS):
+        raise BrowseError("Only clips and sounds can be played from here.")
+    return path, MEDIA_TYPES.get(extension, "application/octet-stream")
+
+
 def resolve_reference(reference: str) -> str:
     """The file a node's stored value points at."""
     root, relative = split_reference(reference)

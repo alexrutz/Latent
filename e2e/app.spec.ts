@@ -8156,6 +8156,62 @@ test.describe('generating video', () => {
     await page.getByRole('button', { name: 'Cut', exact: true }).click();
     await expect(page).toHaveURL(/\/cut\?f=Latent_/);
   });
+
+  /*
+   * Any clip in any browsable folder: here one in a folder of its own, which
+   * ComfyUI's /view cannot serve, so it plays through comfyllama's file route.
+   */
+  test('cuts a clip picked with the folder browser', async ({ page }) => {
+    const clip = readFileSync(new URL('./fixtures/four-seconds.webm', import.meta.url));
+    await page.route(/\/api\/browse\/file\?.*holiday\.webm/, (route) => {
+      const range = /bytes=(\d+)-(\d*)/.exec(route.request().headers()['range'] ?? '');
+      const start = range ? Number(range[1]) : 0;
+      const end = range?.[2] ? Math.min(Number(range[2]), clip.length - 1) : clip.length - 1;
+      return route.fulfill({
+        status: range ? 206 : 200,
+        headers: {
+          'content-type': 'video/webm',
+          'accept-ranges': 'bytes',
+          ...(range ? { 'content-range': `bytes ${start}-${end}/${clip.length}` } : {}),
+        },
+        body: clip.subarray(start, end + 1),
+      });
+    });
+
+    await open(page, '/cut');
+    await page.getByRole('button', { name: 'Browse folders…' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Pick a video' });
+    await sheet.getByTestId('browse-categories').getByRole('button', { name: 'clips' }).click();
+    await sheet.getByRole('button', { name: /holiday\.webm/ }).click();
+
+    await expect(page).toHaveURL(/\/cut\?r=clips%2Fholiday\.webm/);
+    await expect(page.getByTestId('cut-video')).toHaveAttribute(
+      'src',
+      /\/api\/browse\/file\?root=clips&path=holiday\.webm/,
+    );
+    await expect(page.getByTestId('cut-time')).toHaveText(/\/ 0:04\.0$/);
+    const timeline = page.getByTestId('cut-timeline');
+    const box = (await timeline.boundingBox())!;
+    await timeline.click({ position: { x: box.width / 2, y: box.height / 2 } });
+    await page.getByRole('button', { name: '✂︎ Cut here' }).click();
+    await page.getByRole('switch', { name: 'Keep part 1' }).click();
+    await expect(page.getByTestId('cut-summary')).toHaveText(/^1 of 2 parts/);
+
+    await page.getByRole('button', { name: 'Export the cut' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Sent to ComfyUI' })).toBeVisible();
+    await expect
+      .poll(
+        async () =>
+          withApi(async (ctx) => {
+            const listed = (await (await ctx.get('/api/gallery')).json()) as {
+              items: { title: string }[];
+            };
+            return listed.items.find((item) => item.title.startsWith('holiday — cut:'))?.title;
+          }),
+        { timeout: 60_000 },
+      )
+      .toMatch(/^holiday — cut: 1 part, 0:02\.\d$/);
+  });
 });
 
 /**

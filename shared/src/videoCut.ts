@@ -23,9 +23,16 @@ export interface CutPart {
 /** One file of the kept parts in order, or each kept part on its own. */
 export type CutMode = 'join' | 'separate';
 
-/** What the cut screen sends: a clip from the gallery, and the parts to keep. */
+/**
+ * What the cut screen sends: the clip, and the parts to keep.
+ *
+ * The clip is either a gallery file (`source`) or a file picked in the folder
+ * browser (`reference`, as `root/relative/path.mp4`), which can be in any
+ * folder comfyllama lets the browser read, not only ComfyUI's own three.
+ */
 export interface CutRequest {
-  source: ComfyImageRef;
+  source?: ComfyImageRef;
+  reference?: string;
   /** The kept parts, in the order they play. */
   parts: { start: number; end: number }[];
   mode: CutMode;
@@ -156,6 +163,32 @@ export function validParts(value: unknown): { start: number; end: number }[] | n
     last = end;
   }
   return parts;
+}
+
+/** The folders ComfyUI's own `/view` serves, by their folder-browser key. */
+export const VIEWABLE_ROOTS: readonly string[] = ['output', 'input', 'temp'];
+
+/** A folder-browser reference split into its root and the path under it. */
+export function referenceParts(reference: string): { root: string; path: string } | null {
+  const text = reference.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const cut = text.indexOf('/');
+  if (cut <= 0 || cut === text.length - 1) return null;
+  return { root: text.slice(0, cut), path: text.slice(cut + 1) };
+}
+
+/**
+ * The same file as a `/view` reference, when it is in a folder ComfyUI serves:
+ * then it plays and copies exactly like a gallery clip. Null for any other.
+ */
+export function referenceToImage(reference: string): ComfyImageRef | null {
+  const parts = referenceParts(reference);
+  if (!parts || !VIEWABLE_ROOTS.includes(parts.root)) return null;
+  const cut = parts.path.lastIndexOf('/');
+  return {
+    filename: cut < 0 ? parts.path : parts.path.slice(cut + 1),
+    subfolder: cut < 0 ? '' : parts.path.slice(0, cut),
+    type: parts.root as ComfyImageRef['type'],
+  };
 }
 
 /** The name ComfyUI knows its trim node by: an id with a space in it. */

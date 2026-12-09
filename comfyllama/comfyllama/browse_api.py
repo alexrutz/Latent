@@ -20,11 +20,12 @@ import os
 from typing import Any, Dict, Optional, Tuple
 
 from .browse import (AUDIO_EXTENSIONS, BrowseError, LIST_LIMIT, VIDEO_EXTENSIONS,
-                     describe_roots, list_folder, resolve)
+                     describe_roots, list_folder, media_file, resolve)
 
 ROOTS_ROUTE = "/comfyllama/browse/roots"
 LIST_ROUTE = "/comfyllama/browse/list"
 THUMB_ROUTE = "/comfyllama/browse/thumb"
+FILE_ROUTE = "/comfyllama/browse/file"
 
 # How big a thumbnail is, and how many are kept.
 #
@@ -149,7 +150,7 @@ def _listing(query: Dict[str, str]) -> Dict[str, Any]:
 
 
 def register_routes() -> bool:
-    """Attach the three routes to ComfyUI's aiohttp app. No-op outside it."""
+    """Attach the browser's routes to ComfyUI's aiohttp app. No-op outside it."""
     try:
         from aiohttp import web
         from server import PromptServer
@@ -195,6 +196,26 @@ def register_routes() -> bool:
             # Keyed by path and mtime upstream, so a browser holding one for an
             # hour can only ever be holding the right one.
             headers={"Cache-Control": "private, max-age=3600"},
+        )
+
+    @routes.get(FILE_ROUTE)
+    async def get_file(request):  # pragma: no cover - needs a running server
+        """A clip or a sound itself, in byte ranges, for a player to seek in.
+
+        For Latent's video cutter, which plays a clip from any browsable folder
+        and copies it into ComfyUI's input folder to cut it. `media_file`
+        decides what may be served; `FileResponse` answers range requests.
+        """
+        query = request.query
+        try:
+            path, content_type = await asyncio.to_thread(
+                media_file, query.get("root") or "", query.get("path") or ""
+            )
+        except BrowseError as exc:
+            return web.json_response({"error": str(exc)}, status=404)
+        return web.FileResponse(
+            path,
+            headers={"Content-Type": content_type, "Cache-Control": "private, max-age=3600"},
         )
 
     return True

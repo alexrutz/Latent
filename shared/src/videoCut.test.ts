@@ -10,6 +10,8 @@ import {
   MAX_PARTS,
   moveCut,
   partAt,
+  referenceParts,
+  referenceToImage,
   removeCut,
   setKeep,
   splitAt,
@@ -153,5 +155,30 @@ describe('the graph that exports the cut', () => {
     expect(buildCutGraph('c.mp4', [], objectInfoFixture)).toEqual({
       error: 'Keep at least one part to export.',
     });
+  });
+});
+
+describe('clips picked in the folder browser', () => {
+  it('splits a reference into its folder and the path under it', () => {
+    expect(referenceParts('clips/2026/holiday.webm')).toEqual({
+      root: 'clips',
+      path: '2026/holiday.webm',
+    });
+    expect(referenceParts('clips')).toBeNull();
+    expect(referenceParts('clips/')).toBeNull();
+  });
+
+  it('reads one in ComfyUI’s own folders as a gallery file, and no other', () => {
+    expect(referenceToImage('output/monday/walk.mp4')).toEqual({
+      filename: 'walk.mp4',
+      subfolder: 'monday',
+      type: 'output',
+    });
+    expect(referenceToImage('input/walk.mp4')).toEqual({
+      filename: 'walk.mp4',
+      subfolder: '',
+      type: 'input',
+    });
+    expect(referenceToImage('clips/holiday.webm')).toBeNull();
   });
 });

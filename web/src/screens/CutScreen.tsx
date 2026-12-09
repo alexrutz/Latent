@@ -10,17 +10,21 @@ import {
   moveCut,
   partAt,
   playsInVideoElement,
+  referenceParts,
+  referenceToImage,
   removeCut,
   setKeep,
   splitAt,
   wholeClip,
   type ComfyImageRef,
   type CutMode,
+  type CutRequest,
   type CutPart,
   type GenerationRecord,
 } from '@latent/shared';
 
 import { api, imageUrl, thumbnailUrl } from '../api/client';
+import { FolderImagePicker } from '../components/FolderImagePicker';
 import { Toggle } from '../components/ParamControl';
 import { Button, Card, cn, EmptyState, ErrorNote, Spinner } from '../components/ui';
 
@@ -33,20 +37,15 @@ import { Button, Card, cn, EmptyState, ErrorNote, Spinner } from '../components/
  * Only the export goes to ComfyUI, as a run of its own (see `/api/cut`): it
  * shows on the live bar like any other and lands in the gallery when done.
  *
- * The clip being cut is in the address (`?f=…&s=…&t=…`), so a clip opened
+ * The clip being cut is in the address (`?f=…&s=…&t=…` for a gallery file,
+ * `?r=root/path` for one picked in the folder browser), so a clip opened
  * from the viewer's Cut button, or a reload, comes back to the same clip; the
  * cuts made on it are kept in this browser until it is exported or cleared.
  */
 export function CutScreen() {
   const [params, setParams] = useSearchParams();
-  const filename = params.get('f');
-  const clip: ComfyImageRef | null = filename
-    ? {
-        filename,
-        subfolder: params.get('s') ?? '',
-        type: (params.get('t') ?? 'output') as 'output',
-      }
-    : null;
+  const [browsing, setBrowsing] = useState(false);
+  const clip = clipFromParams(params);
 
   return (
     <div className="readable safe-t space-y-3 px-4 pt-3 pb-6">
@@ -59,24 +58,85 @@ export function CutScreen() {
         )}
       </div>
       {clip ? (
-        <CutEditor key={clipKey(clip)} clip={clip} title={params.get('n') ?? undefined} />
+        <CutEditor key={clip.key} clip={clip} title={params.get('n') ?? undefined} />
       ) : (
-        <ClipPicker
-          onPick={(ref, title) =>
-            setParams({
-              f: ref.filename,
-              s: ref.subfolder ?? '',
-              t: ref.type ?? 'output',
-              ...(title ? { n: title } : {}),
-            })
-          }
-        />
+        <>
+          {/*
+            Any clip in a folder ComfyUI's machine lets the browser read:
+            output, input, temp, and the folders comfyllama is told about.
+          */}
+          <Button variant="secondary" onClick={() => setBrowsing(true)}>
+            Browse folders…
+          </Button>
+          <FolderImagePicker
+            open={browsing}
+            kind="video"
+            onClose={() => setBrowsing(false)}
+            onPicked={(reference) => {
+              setBrowsing(false);
+              setParams({ r: reference });
+            }}
+          />
+          <ClipPicker
+            onPick={(ref, title) =>
+              setParams({
+                f: ref.filename,
+                s: ref.subfolder ?? '',
+                t: ref.type ?? 'output',
+                ...(title ? { n: title } : {}),
+              })
+            }
+          />
+        </>
       )}
     </div>
   );
 }
 
-/** Where a clip's cuts are remembered: one entry per file. */
+/** The clip being cut, wherever it lives. */
+interface ClipToCut {
+  /** Where its cuts are remembered: one entry per file. */
+  key: string;
+  /** What the player loads. */
+  url: string;
+  /** The file's name, for the export's name when none is given. */
+  filename: string;
+  /** How the server is told which clip it is. */
+  request: Pick<CutRequest, 'source' | 'reference'>;
+}
+
+/**
+ * The clip in the address: a gallery file (`f`, `s`, `t`) or one picked in
+ * the folder browser (`r`, as `root/path`). A browsed file in ComfyUI's own
+ * folders plays through `/view` like a gallery one; any other through
+ * comfyllama's file route, which is the only way to reach it.
+ */
+function clipFromParams(params: URLSearchParams): ClipToCut | null {
+  const reference = params.get('r');
+  if (reference) {
+    const parts = referenceParts(reference);
+    if (!parts) return null;
+    const image = referenceToImage(reference);
+    return {
+      key: image ? clipKey(image) : `browse:${reference}`,
+      url: image
+        ? imageUrl(image)
+        : `/api/browse/file?${new URLSearchParams({ root: parts.root, path: parts.path })}`,
+      filename: parts.path.split('/').pop() ?? parts.path,
+      request: { reference },
+    };
+  }
+  const filename = params.get('f');
+  if (!filename) return null;
+  const image: ComfyImageRef = {
+    filename,
+    subfolder: params.get('s') ?? '',
+    type: (params.get('t') ?? 'output') as 'output',
+  };
+  return { key: clipKey(image), url: imageUrl(image), filename, request: { source: image } };
+}
+
+/** Where a gallery clip's cuts are remembered. */
 function clipKey(clip: ComfyImageRef): string {
   return `${clip.type ?? 'output'}/${clip.subfolder ?? ''}/${clip.filename}`;
 }
@@ -119,15 +179,15 @@ function ClipPicker({ onPick }: { onPick: (clip: ComfyImageRef, title?: string) 
     return (
       <EmptyState
         icon="✂︎"
-        title="No videos yet"
-        hint="Clips made by a video workflow show up here to be cut."
+        title="No videos in the gallery yet"
+        hint="Clips made by a video workflow show up here. Any other clip can be found with Browse folders."
       />
     );
   }
 
   return (
     <div className="space-y-3">
-      <p className="text-xs text-muted">Choose a clip to cut.</p>
+      <p className="text-xs text-muted">Or a clip from the gallery:</p>
       <div className="grid grid-cols-2 gap-2 tablet:grid-cols-3 wide:grid-cols-4">
         {clips.map(({ record, image }) => (
           <button
@@ -223,10 +283,10 @@ function saveParts(key: string, duration: number, parts: CutPart[]): void {
   }
 }
 
-function CutEditor({ clip, title }: { clip: ComfyImageRef; title?: string }) {
+function CutEditor({ clip, title }: { clip: ClipToCut; title?: string }) {
   const navigate = useNavigate();
   const video = useRef<HTMLVideoElement>(null);
-  const key = clipKey(clip);
+  const key = clip.key;
 
   const [duration, setDuration] = useState<number | null>(null);
   const [failed, setFailed] = useState(false);
@@ -374,7 +434,7 @@ function CutEditor({ clip, title }: { clip: ComfyImageRef; title?: string }) {
     setError(null);
     try {
       const result = await api.cut({
-        source: clip,
+        ...clip.request,
         parts: kept.map(({ start, end }) => ({ start, end })),
         mode,
         name: name.trim() || undefined,
@@ -393,7 +453,7 @@ function CutEditor({ clip, title }: { clip: ComfyImageRef; title?: string }) {
       <div className="overflow-hidden rounded-xl bg-black">
         <video
           ref={video}
-          src={imageUrl(clip)}
+          src={clip.url}
           playsInline
           preload="auto"
           data-testid="cut-video"

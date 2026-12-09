@@ -6,7 +6,10 @@ import {
   buildCutGraph,
   formatCutTime,
   playsInVideoElement,
+  referenceParts,
+  referenceToImage,
   validParts,
+  type ComfyImageRef,
   type CutRequest,
   type CutResult,
 } from '@latent/shared';
@@ -28,12 +31,24 @@ const VIEWABLE = new Set(['output', 'input', 'temp']);
 export function registerCutRoutes(app: FastifyInstance, ctx: AppContext): void {
   app.post<{ Body: Partial<CutRequest> }>('/api/cut', async (request, reply) => {
     const body = request.body ?? {};
-    const source = body.source;
-    if (!source?.filename || !playsInVideoElement(source.filename)) {
+
+    /*
+     * Where the clip is: a gallery file, or a file picked in the folder
+     * browser. A browsed file in ComfyUI's own folders is the same as a
+     * gallery one; anywhere else, it is fetched through comfyllama.
+     */
+    let source: ComfyImageRef | null = body.source ?? null;
+    let browsed: { root: string; path: string } | null = null;
+    if (!source && typeof body.reference === 'string') {
+      source = referenceToImage(body.reference);
+      if (!source) browsed = referenceParts(body.reference);
+    }
+    const filename = source?.filename ?? browsed?.path.split('/').pop() ?? '';
+    if (!filename || !playsInVideoElement(filename) || (!source && !browsed)) {
       return reply.code(400).send({ error: 'Choose a video to cut.' } satisfies CutResult);
     }
-    const type = source.type ?? 'output';
-    if (!VIEWABLE.has(type)) {
+    const type = source?.type ?? 'output';
+    if (source && !VIEWABLE.has(type)) {
       return reply.code(400).send({ error: 'That clip is not one ComfyUI can hand back.' });
     }
     const parts = validParts(body.parts);
@@ -43,36 +58,43 @@ export function registerCutRoutes(app: FastifyInstance, ctx: AppContext): void {
       } satisfies CutResult);
     }
     const mode = body.mode === 'separate' ? 'separate' : 'join';
-    const name = cleanName(body.name) || source.filename.replace(/\.[^.]+$/, '');
+    const name = cleanName(body.name) || filename.replace(/\.[^.]+$/, '');
 
-    /*
-     * Copied under a name that belongs to the clip, so cutting the same clip
-     * again replaces the copy instead of piling up another one each time.
-     */
     let clip: string;
-    try {
-      const response = await ctx.orchestrator.client.view({
-        filename: source.filename,
-        subfolder: source.subfolder ?? '',
-        type: type as 'output',
-      });
-      if (!response.ok) throw new Error('ComfyUI could not hand that clip back.');
-      const bytes = Buffer.from(await response.arrayBuffer());
-      const extension = (source.filename.split('.').pop() ?? 'mp4').toLowerCase();
-      const key = createHash('sha1')
-        .update(`${type}/${source.subfolder ?? ''}/${source.filename}`)
-        .digest('hex')
-        .slice(0, 12);
-      const uploaded = await ctx.orchestrator.client.uploadImage(
-        bytes,
-        `latent-cut-${key}.${extension}`,
-        { type: 'input', overwrite: true, contentType: `video/${extension}` },
-      );
-      clip = uploaded.subfolder ? `${uploaded.subfolder}/${uploaded.name}` : uploaded.name;
-    } catch (cause) {
-      return {
-        error: cause instanceof Error ? cause.message : 'Could not copy the clip to ComfyUI.',
-      } satisfies CutResult;
+    if (source && type === 'input') {
+      // Already where Load Video reads from: no copy needed.
+      clip = source.subfolder ? `${source.subfolder}/${source.filename}` : source.filename;
+    } else {
+      /*
+       * Copied under a name that belongs to the clip, so cutting the same clip
+       * again replaces the copy instead of piling up another one each time.
+       */
+      try {
+        const response = source
+          ? await ctx.orchestrator.client.view({
+              filename: source.filename,
+              subfolder: source.subfolder ?? '',
+              type: type as 'output',
+            })
+          : await ctx.orchestrator.client.browseFile(browsed!.root, browsed!.path);
+        if (!response.ok) throw new Error('ComfyUI could not hand that clip back.');
+        const bytes = Buffer.from(await response.arrayBuffer());
+        const extension = (filename.split('.').pop() ?? 'mp4').toLowerCase();
+        const where = source
+          ? `${type}/${source.subfolder ?? ''}/${source.filename}`
+          : `browse:${browsed!.root}/${browsed!.path}`;
+        const key = createHash('sha1').update(where).digest('hex').slice(0, 12);
+        const uploaded = await ctx.orchestrator.client.uploadImage(
+          bytes,
+          `latent-cut-${key}.${extension}`,
+          { type: 'input', overwrite: true, contentType: `video/${extension}` },
+        );
+        clip = uploaded.subfolder ? `${uploaded.subfolder}/${uploaded.name}` : uploaded.name;
+      } catch (cause) {
+        return {
+          error: cause instanceof Error ? cause.message : 'Could not copy the clip to ComfyUI.',
+        } satisfies CutResult;
+      }
     }
 
     const objectInfo = await ctx.orchestrator.objectInfo().catch(() => ({}));

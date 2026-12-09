@@ -7257,6 +7257,32 @@ describe('video workflows', () => {
     expect(done.params.map((param) => param.value)).toEqual(['0:00.0 – 0:01.5', '0:02.5 – 0:04.0']);
     expect(done.images[0]!.kind).toBe('video');
   }, 40_000);
+
+  it('cuts a clip picked in any browsable folder, not only the gallery', async () => {
+    // A folder of its own, which ComfyUI's /view cannot serve: played through comfyllama.
+    const played = await api('/api/browse/file?root=clips&path=holiday.webm');
+    expect(played.status).toBe(200);
+    expect(played.headers.get('content-type')).toBe('video/webm');
+    expect((await api('/api/browse/file?root=input&path=reference.png')).status).toBe(404);
+
+    const sent = await json<{ generationId?: string; error?: string }>(
+      api('/api/cut', {
+        method: 'POST',
+        body: JSON.stringify({
+          reference: 'clips/holiday.webm',
+          parts: [{ start: 0.5, end: 2 }],
+          mode: 'join',
+        }),
+      }),
+    );
+    expect(sent.error).toBeUndefined();
+    const done = await waitFor(async () => {
+      const record = await json<GenerationRecord>(api(`/api/gallery/${sent.generationId}`));
+      return record.status === 'completed' && record.images.length > 0 ? record : null;
+    }, 20_000);
+    // Named after the file, since nothing else was given.
+    expect(done.title).toBe('holiday — cut: 1 part, 0:01.5');
+  }, 40_000);
 });
 
 /**
@@ -8784,7 +8810,7 @@ describe('browsing folders on the ComfyUI machine', () => {
     const response = await api('/api/browse/roots');
     expect(response.status).toBe(200);
     const { roots } = await json<{ roots: { key: string }[] }>(response);
-    expect(roots.map((root) => root.key)).toEqual(['output', 'input', 'temp']);
+    expect(roots.map((root) => root.key)).toEqual(['output', 'input', 'temp', 'clips']);
   });
 
   /**

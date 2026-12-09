@@ -1,3 +1,6 @@
+import { Readable } from 'node:stream';
+import type { ReadableStream as WebReadableStream } from 'node:stream/web';
+
 import type { FastifyInstance } from 'fastify';
 
 import { ComfyError } from '../comfy/client.js';
@@ -108,6 +111,48 @@ export function registerBrowseRoutes(app: FastifyInstance, ctx: AppContext): voi
           .header('cache-control', 'private, max-age=3600')
           .send(body)
       );
+    },
+  );
+
+  /**
+   * A clip or a sound from a browsable folder, streamed through in ranges.
+   *
+   * For the video cutter, which plays clips from any folder comfyllama allows,
+   * not only the three ComfyUI serves itself. The range goes through untouched
+   * and so does the answer: the far end knows how long the file is.
+   */
+  app.get<{ Querystring: { root?: string; path?: string } }>(
+    '/api/browse/file',
+    async (request, reply) => {
+      const { root, path } = request.query;
+      if (!root || !path) return reply.code(400).send({ error: 'Which file?' });
+
+      let upstream: Response;
+      try {
+        upstream = await ctx.orchestrator.client.browseFile(
+          root,
+          path,
+          request.headers.range ? { range: request.headers.range } : undefined,
+        );
+      } catch (error) {
+        if (error instanceof ComfyError && error.status === 404) {
+          return reply.code(404).send({ error: 'That file is no longer there' });
+        }
+        if (missing(error)) return reply.code(404).send({ error: unavailable });
+        throw error;
+      }
+      if (!upstream.body) return reply.code(502).send({ error: 'ComfyUI returned an empty file' });
+
+      reply
+        .code(upstream.status === 206 ? 206 : 200)
+        .header('content-type', upstream.headers.get('content-type') ?? 'application/octet-stream')
+        .header('accept-ranges', 'bytes')
+        .header('cache-control', 'private, max-age=3600');
+      const range = upstream.headers.get('content-range');
+      if (range) reply.header('content-range', range);
+      const length = upstream.headers.get('content-length');
+      if (length) reply.header('content-length', length);
+      return reply.send(Readable.fromWeb(upstream.body as WebReadableStream<Uint8Array>));
     },
   );
 }

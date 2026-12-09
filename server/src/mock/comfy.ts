@@ -644,6 +644,9 @@ export function createMockComfy(options: MockComfyOptions = {}): MockComfy {
       'output:monday': { folders: [], files: ['render_0007.png', 'render_0008.png'] },
       'input:': { folders: [], files: ['reference.png'] },
       'temp:': { folders: [], files: [] },
+      // A folder of its own, as COMFYLLAMA_IMAGE_ROOTS adds one: ComfyUI's
+      // /view cannot serve what is in it.
+      'clips:': { folders: [], files: ['holiday.webm'] },
     };
 
     route('GET', '/comfyllama/browse/roots', async () => ({
@@ -651,6 +654,7 @@ export function createMockComfy(options: MockComfyOptions = {}): MockComfy {
         { key: 'output', path: '/comfy/output' },
         { key: 'input', path: '/comfy/input' },
         { key: 'temp', path: '/comfy/temp' },
+        { key: 'clips', path: '/media/clips' },
       ],
     }));
 
@@ -685,6 +689,21 @@ export function createMockComfy(options: MockComfyOptions = {}): MockComfy {
         truncated: false,
         total: files.length,
       };
+    });
+
+    // A clip or a sound from a browsable folder. Only the clips the tree lists.
+    route('GET', '/comfyllama/browse/file', async (request, reply) => {
+      const { root = '', path = '' } = request.query as { root?: string; path?: string };
+      const cut = path.lastIndexOf('/');
+      const folder = TREE[`${root}:${cut < 0 ? '' : path.slice(0, cut)}`];
+      const name = cut < 0 ? path : path.slice(cut + 1);
+      if (!folder?.files.includes(name) || !/\.(webm|mp4)$/.test(name)) {
+        return reply.code(404).send({ error: 'There is nothing at that path.' });
+      }
+      return reply
+        .header('content-type', 'video/webm')
+        .header('accept-ranges', 'bytes')
+        .send(renderPlaceholderWebm(path));
     });
 
     route('GET', '/comfyllama/browse/thumb', async (request, reply) => {

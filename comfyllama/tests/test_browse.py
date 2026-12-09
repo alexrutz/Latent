@@ -661,6 +661,34 @@ class TestFirstFrameAsPicture(BrowseTestCase):
 
 
 @unittest.skipUnless(CAN_DECODE, "Pillow, numpy and torch are required")
+class TestPlayingAClip(BrowseTestCase):
+    """The one route that hands out a file's own bytes, for the video cutter."""
+
+    def test_a_clip_or_a_sound_is_served_with_its_type(self):
+        self.write(os.path.join(self.root, "monday"), "walk.webm", size=20)
+        self.write(self.root, "theme.mp3", size=20)
+        path, content_type = browse.media_file(self.key, "monday/walk.webm")
+        self.assertEqual(path, os.path.join(os.path.realpath(self.root), "monday", "walk.webm"))
+        self.assertEqual(content_type, "video/webm")
+        self.assertEqual(browse.media_file(self.key, "theme.mp3")[1], "audio/mpeg")
+
+    def test_nothing_but_clips_and_sounds(self):
+        # A picture, a text file and a folder are all inside the root, and all
+        # refused: this is not a way to read files in general.
+        for relative in ("alpha.png", "notes.txt", "monday"):
+            with self.subTest(path=relative):
+                with self.assertRaises(browse.BrowseError):
+                    browse.media_file(self.key, relative)
+
+    def test_the_root_rules_still_hold(self):
+        clip = self.write(self.outside, "secret.mp4", size=10)
+        self.assertTrue(os.path.exists(clip))
+        with self.assertRaises(browse.BrowseError):
+            browse.media_file(self.key, "../private/secret.mp4")
+        with self.assertRaises(browse.BrowseError):
+            browse.media_file("nowhere", "walk.webm")
+
+
 class TestTheStartingImageNode(unittest.TestCase):
     """The starting frame as a node of its own, for a Relay to watch."""
 
