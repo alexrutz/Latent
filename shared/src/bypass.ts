@@ -50,13 +50,34 @@ export function typesConnect(a: string, b: string): boolean {
   return left.some((type) => right.includes(type));
 }
 
-/** A declared type as a string: a combo's option list is a `COMBO`. */
+/**
+ * The type name the newer node API gives an input or output that takes the
+ * type of whatever is plugged in — ComfyUI's core Switch is the common one.
+ * What it accepts is in its template, not in the name.
+ */
+export const MATCH_TYPE = 'COMFY_MATCHTYPE_V3';
+
+/** What a match-type template accepts, `*` when it does not say. */
+function templateTypes(options: unknown): string {
+  const template = (options as { template?: { allowed_types?: unknown } } | undefined)?.template;
+  const allowed = template?.allowed_types;
+  return typeof allowed === 'string' && allowed.trim() !== '' ? allowed : '*';
+}
+
+/**
+ * A declared type as a string: a combo's option list is a `COMBO`, and a
+ * match type is what its template allows — `*` for the core Switch. Read as
+ * its name, a match type fits nothing, and a bypass in front of a Switch
+ * would leave that branch empty.
+ */
 export function typeOf(spec: InputSpec | string | string[] | undefined): string {
   if (Array.isArray(spec)) {
     const head = spec[0];
     if (Array.isArray(head)) return 'COMBO';
+    if (head === MATCH_TYPE) return templateTypes(spec[1]);
     return typeof head === 'string' ? head : '*';
   }
+  if (spec === MATCH_TYPE) return '*';
   return typeof spec === 'string' ? spec : '*';
 }
 
@@ -72,9 +93,24 @@ export function inputSlots(definition: NodeDef): { name: string; type: string }[
   return names.map((name) => ({ name, type: typeOf(required[name] ?? optional[name]) }));
 }
 
-/** The output types of a node, in slot order. */
+/**
+ * The output types of a node, in slot order. A match-type output is what the
+ * inputs sharing its template allow.
+ */
 function outputTypes(definition: NodeDef): string[] {
-  return (definition.output ?? []).map((type) => (Array.isArray(type) ? 'COMBO' : String(type)));
+  const specs = { ...definition.input?.optional, ...definition.input?.required };
+  return (definition.output ?? []).map((type, slot) => {
+    if (Array.isArray(type)) return 'COMBO';
+    if (type !== MATCH_TYPE) return String(type);
+    const templateId = definition.output_matchtypes?.[slot];
+    const sharing = Object.values(specs).find(
+      (spec) =>
+        spec[0] === MATCH_TYPE &&
+        (spec[1] as { template?: { template_id?: unknown } } | undefined)?.template?.template_id ===
+          templateId,
+    );
+    return sharing ? typeOf(sharing) : '*';
+  });
 }
 
 /**

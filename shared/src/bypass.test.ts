@@ -155,6 +155,50 @@ describe('cutting bypassed nodes out', () => {
     expect(error).toMatch(/nothing is left that saves a picture/);
   });
 
+  it('hands a skipped node’s output to a Switch, whose inputs take any type', () => {
+    // ComfyUI's core Switch declares its inputs as a match type, not as IMAGE:
+    // what a bypassed upscale was given has to reach it all the same, rather
+    // than leaving the branch empty and the node after it with nothing.
+    const matchType = (template_id: string) =>
+      [
+        'COMFY_MATCHTYPE_V3',
+        { lazy: true, template: { template_id, allowed_types: '*' } },
+      ] as unknown as [string];
+    const info: ObjectInfo = {
+      ...objectInfo,
+      RTXVideoSuperResolution: {
+        input: { required: { images: ['IMAGE'], scale: ['FLOAT', { default: 2 }] } },
+        output: ['IMAGE'],
+      },
+      ComfySwitchNode: {
+        input: {
+          required: { switch: ['BOOLEAN'] },
+          optional: { on_false: matchType('switch'), on_true: matchType('switch') },
+        },
+        output: ['COMFY_MATCHTYPE_V3'],
+        output_matchtypes: ['switch'],
+      } as ObjectInfo[string],
+      RTXVideoFrameGeneration: {
+        input: { required: { images: ['IMAGE'] } },
+        output: ['IMAGE'],
+      },
+    };
+    const run: ApiWorkflow = {
+      '7': { class_type: 'VAEDecode', inputs: { samples: ['5', 0], vae: ['1', 2] } },
+      '39': { class_type: 'RTXVideoSuperResolution', inputs: { images: ['7', 0], scale: 1.3 } },
+      '155': { class_type: 'RTXVideoFrameGeneration', inputs: { images: ['39', 0] } },
+      '156': {
+        class_type: 'ComfySwitchNode',
+        inputs: { switch: true, on_false: ['155', 0], on_true: ['39', 0] },
+      },
+      '9': { class_type: 'SaveImage', inputs: { images: ['156', 0], filename_prefix: 'out' } },
+    };
+    const { workflow, error } = applyBypass(run, ['39'], info);
+    expect(error).toBeUndefined();
+    expect(workflow['156']?.inputs.on_true).toEqual(['7', 0]);
+    expect(workflow['155']?.inputs.images).toEqual(['7', 0]);
+  });
+
   it('never touches the stored graph', () => {
     const stored = graph();
     applyBypass(stored, ['3'], objectInfo);

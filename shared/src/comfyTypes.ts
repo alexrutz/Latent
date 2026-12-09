@@ -101,6 +101,12 @@ export interface NodeDef {
   input_order?: Record<string, string[]>;
   output?: (string | string[])[];
   output_name?: string[];
+  /**
+   * For each output, the match-type template it follows (`null` for one that
+   * does not) — the newer node API's way of saying "the same type as whatever
+   * was plugged into these inputs".
+   */
+  output_matchtypes?: (string | null)[] | null;
   output_node?: boolean;
   name?: string;
   display_name?: string;
