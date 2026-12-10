@@ -19,6 +19,7 @@ from .remote import (LlamaServerChat, LlamaServerComplete, LlamaServerConnect,
                      LlamaServerVisionChat)
 from .utils import (LlamaCppMessage, LlamaCppMessagesToText, LlamaCppPreviewText,
                     LlamaCppPromptTemplate, LlamaCppTokenCount)
+from .video import ScaleVideo
 
 NODE_CLASS_MAPPINGS = {
     "LlamaCppLoader": LlamaCppLoader,
@@ -48,6 +49,7 @@ NODE_CLASS_MAPPINGS = {
     "MiniMaxH3ReferencePicker": MiniMaxH3ReferencePicker,
     "MiniMaxH3VideoDuration": MiniMaxH3VideoDuration,
     "MiniMaxH3StartingImage": MiniMaxH3StartingImage,
+    "ComfyllamaScaleVideo": ScaleVideo,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -78,6 +80,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "MiniMaxH3ReferencePicker": "MiniMax H3 Reference Picker",
     "MiniMaxH3VideoDuration": "Reference Video Duration (MiniMax H3)",
     "MiniMaxH3StartingImage": "Starting Image (MiniMax H3)",
+    "ComfyllamaScaleVideo": "Scale Video (frame by frame)",
 }
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"]

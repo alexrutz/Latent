@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import {
   cutTimes,
+  estimateCutBytes,
+  formatBytes,
   formatCutTime,
   keptLength,
   keptParts,
@@ -13,18 +15,23 @@ import {
   referenceParts,
   referenceToImage,
   removeCut,
+  scaledSize,
   setKeep,
+  shortSidesFor,
+  sizeChange,
   splitAt,
   wholeClip,
   type ComfyImageRef,
   type CutMode,
   type CutRequest,
   type CutPart,
+  type CutSize,
   type GenerationRecord,
 } from '@latent/shared';
 
 import { api, imageUrl, thumbnailUrl } from '../api/client';
 import { FolderImagePicker } from '../components/FolderImagePicker';
+import { fileBytes, videoSize } from '../lib/mediaProbe';
 import { Toggle } from '../components/ParamControl';
 import { Button, Card, cn, EmptyState, ErrorNote, Spinner } from '../components/ui';
 
@@ -300,6 +307,22 @@ function CutEditor({ clip, title }: { clip: ClipToCut; title?: string }) {
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The picture's size as it plays, from the player. */
+  const [natural, setNatural] = useState<CutSize | null>(null);
+  /** The short side to scale to; `null` keeps the clip's own size. */
+  const [shortSide, setShortSide] = useState<number | null>(null);
+  /** The clip's file size, read without downloading it; `undefined` while asking. */
+  const [sourceBytes, setSourceBytes] = useState<number | null | undefined>(undefined);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fileBytes(clip.url, controller.signal).then((bytes) => {
+      if (!controller.signal.aborted) setSourceBytes(bytes);
+    });
+    return () => controller.abort();
+  }, [clip.url]);
+
+  const target = natural && shortSide !== null ? scaledSize(natural, shortSide) : null;
 
   /** Where playback stops by itself: the end of one part, or of the cut. */
   const stopAt = useRef<number | null>(null);
@@ -438,6 +461,7 @@ function CutEditor({ clip, title }: { clip: ClipToCut; title?: string }) {
         parts: kept.map(({ start, end }) => ({ start, end })),
         mode,
         name: name.trim() || undefined,
+        ...(target ? { size: target } : {}),
       });
       if (result.error) setError(result.error);
       else setSent(result.generationId ?? '');
@@ -466,6 +490,10 @@ function CutEditor({ clip, title }: { clip: ClipToCut; title?: string }) {
             }
             setDuration(length);
             setPartsState(loadParts(key, length));
+            const { videoWidth, videoHeight } = event.currentTarget;
+            if (videoWidth > 0 && videoHeight > 0) {
+              setNatural({ width: videoWidth, height: videoHeight });
+            }
           }}
           onError={() => setFailed(true)}
           onPlay={() => setPlaying(true)}
@@ -661,7 +689,10 @@ function CutEditor({ clip, title }: { clip: ClipToCut; title?: string }) {
                   key={value}
                   type="button"
                   aria-pressed={mode === value}
-                  onClick={() => setMode(value)}
+                  onClick={() => {
+                    setMode(value);
+                    setSent(null);
+                  }}
                   className={cn(
                     'h-8 rounded-lg px-3 text-xs',
                     mode === value ? 'bg-accent text-white' : 'bg-surface-2 text-muted',
@@ -671,6 +702,47 @@ function CutEditor({ clip, title }: { clip: ClipToCut; title?: string }) {
                 </button>
               ))}
             </div>
+            {natural && shortSidesFor(natural).length > 0 && (
+              <div className="flex flex-wrap gap-1" role="group" aria-label="Size">
+                {[null, ...shortSidesFor(natural)].map((side) => (
+                  <button
+                    key={side ?? 'original'}
+                    type="button"
+                    aria-pressed={shortSide === side}
+                    onClick={() => {
+                      setShortSide(side);
+                      setSent(null);
+                    }}
+                    className={cn(
+                      'h-8 rounded-lg px-3 text-xs',
+                      shortSide === side ? 'bg-accent text-white' : 'bg-surface-2 text-muted',
+                    )}
+                  >
+                    {side === null ? 'Original size' : `${side}p`}
+                  </button>
+                ))}
+              </div>
+            )}
+            {natural && (
+              <SizeComparison
+                before={{ size: natural, seconds: duration, bytes: sourceBytes }}
+                after={{
+                  size: target ?? natural,
+                  seconds: keptLength(parts),
+                  estimate:
+                    sourceBytes && natural
+                      ? estimateCutBytes({
+                          sourceBytes,
+                          sourceSeconds: duration,
+                          keptSeconds: keptLength(parts),
+                          source: natural,
+                          target,
+                        })
+                      : null,
+                }}
+                generationId={sent || null}
+              />
+            )}
             <input
               value={name}
               onChange={(event) => setName(event.target.value)}
@@ -703,6 +775,125 @@ function CutEditor({ clip, title }: { clip: ClipToCut; title?: string }) {
       )}
 
       {error && <ErrorNote>{error}</ErrorNote>}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Before and after                                                    */
+/* ------------------------------------------------------------------ */
+
+interface MeasuredExport {
+  size: CutSize | null;
+  bytes: number | null;
+  files: number;
+}
+
+/**
+ * The clip and the export side by side: picture size, length, file size.
+ *
+ * Before the export the file size on the right is an estimate, and says so;
+ * once the run is done it is read off the file (or files) ComfyUI wrote, and
+ * the picture size too, as a player reads it.
+ */
+function SizeComparison({
+  before,
+  after,
+  generationId,
+}: {
+  before: { size: CutSize; seconds: number; bytes: number | null | undefined };
+  after: { size: CutSize; seconds: number; estimate: number | null };
+  generationId: string | null;
+}) {
+  const record = useQuery({
+    queryKey: ['cut-export', generationId],
+    queryFn: () => api.generation(generationId!),
+    enabled: generationId !== null,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === 'completed' || status === 'failed' || status === 'cancelled' ? false : 1500;
+    },
+  });
+  const finished = record.data?.status === 'completed' ? record.data : null;
+  const failed = record.data?.status === 'failed' || record.data?.status === 'cancelled';
+
+  const [measured, setMeasured] = useState<MeasuredExport | null>(null);
+  useEffect(() => {
+    setMeasured(null);
+    if (!finished) return;
+    const videos = finished.images.filter((image) => image.kind === 'video');
+    if (videos.length === 0) return;
+    let live = true;
+    void Promise.all([
+      Promise.all(videos.map((image) => fileBytes(imageUrl(image)))),
+      videoSize(imageUrl(videos[0]!)),
+    ]).then(([sizes, size]) => {
+      if (!live) return;
+      const known = sizes.filter((bytes): bytes is number => bytes !== null);
+      setMeasured({
+        size,
+        bytes: known.length === sizes.length ? known.reduce((a, b) => a + b, 0) : null,
+        files: videos.length,
+      });
+    });
+    return () => {
+      live = false;
+    };
+  }, [finished]);
+
+  const dims = (size: CutSize | null) => (size ? `${size.width} × ${size.height}` : '–');
+  const beforeBytes = before.bytes;
+  const afterBytes = measured?.bytes ?? null;
+  const estimating = generationId === null || !measured;
+  const shownBytes = estimating ? after.estimate : afterBytes;
+
+  return (
+    <div className="rounded-lg bg-surface-2 px-3 py-2 text-xs" data-testid="cut-sizes">
+      <div className="grid grid-cols-[auto_1fr_1fr] gap-x-3 gap-y-1 tabular-nums">
+        <span />
+        <span className="text-muted">Before</span>
+        <span className="text-muted">
+          After
+          {generationId !== null && !measured && !failed && (
+            <Spinner className="ml-1.5 inline size-3 align-[-2px] text-muted" />
+          )}
+        </span>
+
+        <span className="text-muted">Picture</span>
+        <span data-testid="cut-size-before">{dims(before.size)}</span>
+        <span data-testid="cut-size-after">{dims(measured?.size ?? after.size)}</span>
+
+        <span className="text-muted">Length</span>
+        <span>{formatCutTime(before.seconds)}</span>
+        <span>{formatCutTime(after.seconds)}</span>
+
+        <span className="text-muted">File</span>
+        <span data-testid="cut-bytes-before">
+          {beforeBytes === undefined ? '…' : beforeBytes === null ? '–' : formatBytes(beforeBytes)}
+        </span>
+        <span data-testid="cut-bytes-after">
+          {shownBytes === null || shownBytes === undefined ? (
+            '–'
+          ) : (
+            <>
+              {estimating ? '≈ ' : ''}
+              {formatBytes(shownBytes)}
+              {beforeBytes ? (
+                <span className="ml-1.5 text-muted">{sizeChange(beforeBytes, shownBytes)}</span>
+              ) : null}
+            </>
+          )}
+        </span>
+      </div>
+      <p className="mt-1.5 text-[11px] text-muted">
+        {failed
+          ? 'The export did not finish, so there is nothing to measure.'
+          : estimating
+            ? 'The size after is an estimate until the export is done.'
+            : measured && measured.files > 1
+              ? `Measured: ${measured.files} files together.`
+              : 'Measured on the exported file.'}
+      </p>
     </div>
   );
 }

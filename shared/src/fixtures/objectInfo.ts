@@ -513,6 +513,19 @@ export const objectInfoFixture: ObjectInfo = {
       },
     },
   },
+  /** comfyllama's frame-by-frame scaler: what the cut uses to make a clip smaller. */
+  ComfyllamaScaleVideo: {
+    display_name: 'Scale Video (frame by frame)',
+    output: ['VIDEO'],
+    input: {
+      required: {
+        video: ['VIDEO'],
+        width: ['INT', { default: 0, min: 0, max: 8192, step: 2 }],
+        height: ['INT', { default: 720, min: 0, max: 8192, step: 2 }],
+        crf: ['INT', { default: 20, min: 0, max: 51 }],
+      },
+    },
+  },
   ConcatenateVideo: {
     display_name: 'Concatenate Video',
     output: ['VIDEO'],

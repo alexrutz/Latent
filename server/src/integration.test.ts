@@ -7261,6 +7261,42 @@ describe('video workflows', () => {
     expect(done.images[0]!.kind).toBe('video');
   }, 40_000);
 
+  it('scales the cut when asked, through comfyllama’s frame-by-frame scaler', async () => {
+    const { image } = await renderVideo('Scale source', ltxVideoGguf);
+    const source = { filename: image.filename, subfolder: image.subfolder, type: image.type };
+
+    const odd = await api('/api/cut', {
+      method: 'POST',
+      body: JSON.stringify({
+        source,
+        parts: [{ start: 0, end: 1 }],
+        mode: 'join',
+        size: { width: 641, height: 360 },
+      }),
+    });
+    expect(odd.status).toBe(400);
+
+    const sent = await json<{ generationId?: string; error?: string }>(
+      api('/api/cut', {
+        method: 'POST',
+        body: JSON.stringify({
+          source,
+          parts: [{ start: 0, end: 2 }],
+          mode: 'join',
+          name: 'Smaller',
+          size: { width: 640, height: 360 },
+        }),
+      }),
+    );
+    expect(sent.error).toBeUndefined();
+    const done = await waitFor(async () => {
+      const record = await json<GenerationRecord>(api(`/api/gallery/${sent.generationId}`));
+      return record.status === 'completed' && record.images.length > 0 ? record : null;
+    }, 20_000);
+    expect(done.title).toBe('Smaller — cut: 1 part, 0:02.0, 640×360');
+    expect(done.params[0]).toMatchObject({ label: 'Size', value: '640 × 360' });
+  }, 40_000);
+
   /*
    * ComfyUI on Windows reports a subfolder as `Latent\\cut`. Every output in
    * one was refused with a 400 before it reached ComfyUI, which a player shows

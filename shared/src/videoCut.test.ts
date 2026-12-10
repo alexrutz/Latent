@@ -3,7 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { objectInfoFixture } from './fixtures/objectInfo.js';
 import {
   buildCutGraph,
+  CUT_SHORT_SIDES,
   cutTimes,
+  estimateCutBytes,
+  evenPixels,
+  formatBytes,
+  SCALE_VIDEO,
+  scaledSize,
+  shortSidesFor,
+  sizeChange,
+  validSize,
   formatCutTime,
   keptLength,
   keptParts,
@@ -148,6 +157,44 @@ describe('the graph that exports the cut', () => {
     ]);
   });
 
+  it('scales each part straight after its trim, before the join', () => {
+    const built = buildCutGraph('c.mp4', parts, objectInfoFixture, {
+      size: { width: 720, height: 1280 },
+    });
+    if (!('graph' in built)) throw new Error(built.error);
+    const graph = built.graph;
+    const scaled = Object.entries(graph).filter(([, n]) => n.class_type === SCALE_VIDEO);
+    expect(scaled.map(([, n]) => n.inputs)).toEqual([
+      { video: ['2', 0], width: 720, height: 1280, crf: 20 },
+      { video: ['3', 0], width: 720, height: 1280, crf: 20 },
+    ]);
+    const join = Object.values(graph).find((n) => n.class_type === 'ConcatenateVideo')!;
+    expect(join.inputs).toMatchObject({
+      'videos.video0': [scaled[0]![0], 0],
+      'videos.video1': [scaled[1]![0], 0],
+    });
+  });
+
+  it('scales separate parts each before its own save', () => {
+    const built = buildCutGraph('c.mp4', parts, objectInfoFixture, {
+      mode: 'separate',
+      size: { width: 640, height: 360 },
+    });
+    if (!('graph' in built)) throw new Error(built.error);
+    const saves = Object.values(built.graph).filter((n) => n.class_type === 'SaveVideo');
+    for (const save of saves) {
+      const from = built.graph[String((save.inputs.video as [string, number])[0])]!;
+      expect(from.class_type).toBe(SCALE_VIDEO);
+    }
+  });
+
+  it('says so when comfyllama has no scaler, and only when scaling', () => {
+    const { [SCALE_VIDEO]: _scale, ...without } = objectInfoFixture;
+    const built = buildCutGraph('c.mp4', parts, without, { size: { width: 640, height: 360 } });
+    expect('error' in built && built.error).toMatch(/comfyllama’s Scale Video/);
+    expect('graph' in buildCutGraph('c.mp4', parts, without)).toBe(true);
+  });
+
   it('says what is missing from an older ComfyUI', () => {
     const { [VIDEO_SLICE]: _slice, ...older } = objectInfoFixture;
     const built = buildCutGraph('c.mp4', parts, older);
@@ -180,5 +227,56 @@ describe('clips picked in the folder browser', () => {
       type: 'input',
     });
     expect(referenceToImage('clips/holiday.webm')).toBeNull();
+  });
+});
+
+describe('making a clip smaller', () => {
+  it('rounds to even pixels the way comfyllama does, halves up', () => {
+    expect(evenPixels(101)).toBe(102);
+    expect(evenPixels(99.4)).toBe(100);
+    expect(evenPixels(0.3)).toBe(2);
+  });
+
+  it('scales by the short side, keeping the shape', () => {
+    expect(scaledSize({ width: 1920, height: 1080 }, 720)).toEqual({ width: 1280, height: 720 });
+    expect(scaledSize({ width: 720, height: 1280 }, 360)).toEqual({ width: 360, height: 640 });
+    // The same answer as comfyllama's `fit(768, 1376, 432, 0)`.
+    expect(scaledSize({ width: 768, height: 1376 }, 432)).toEqual({ width: 432, height: 774 });
+  });
+
+  it('offers only sizes that make the clip smaller', () => {
+    expect(shortSidesFor({ width: 768, height: 1376 })).toEqual([720, 540, 480, 360]);
+    expect(shortSidesFor({ width: 3840, height: 2160 })).toEqual([...CUT_SHORT_SIDES]);
+    expect(shortSidesFor({ width: 320, height: 240 })).toEqual([]);
+  });
+
+  it('accepts only even, sensible sizes from a request', () => {
+    expect(validSize({ width: 720, height: 1280 })).toEqual({ width: 720, height: 1280 });
+    expect(validSize({ width: 721, height: 1280 })).toBeNull();
+    expect(validSize({ width: 8, height: 8 })).toBeNull();
+    expect(validSize({ width: '720', height: 1280 })).toEqual({ width: 720, height: 1280 });
+    expect(validSize(null)).toBeNull();
+  });
+
+  it('estimates the export from the kept share and the pixels', () => {
+    const base = {
+      sourceBytes: 40_000_000,
+      sourceSeconds: 10,
+      keptSeconds: 5,
+      source: { width: 1920, height: 1080 },
+    };
+    expect(estimateCutBytes(base)).toBe(20_000_000);
+    // A quarter of the pixels is not a quarter of the bytes: 0.25^0.75 ≈ 0.354.
+    expect(estimateCutBytes({ ...base, target: { width: 960, height: 540 } })).toBe(7_071_068);
+    expect(estimateCutBytes({ ...base, sourceBytes: 0 })).toBe(0);
+  });
+
+  it('writes sizes and changes as a person reads them', () => {
+    expect(formatBytes(512)).toBe('512 B');
+    expect(formatBytes(24_100_000)).toBe('23.0 MB');
+    expect(formatBytes(150 * 1024 * 1024)).toBe('150 MB');
+    expect(sizeChange(100, 38)).toBe('−62 %');
+    expect(sizeChange(100, 120)).toBe('+20 %');
+    expect(sizeChange(0, 10)).toBe('');
   });
 });

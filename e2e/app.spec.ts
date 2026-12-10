@@ -8158,6 +8158,73 @@ test.describe('generating video', () => {
   });
 
   /*
+   * Making a clip smaller: the size chosen by its short side, with the clip
+   * and the export side by side — an estimate first, then what was written.
+   */
+  test('scales a cut down and shows the sizes before and after', async ({ page }) => {
+    await renderClip(page, 'LTXV', ltxVideoGguf, 'a kite to shrink');
+    const clip = readFileSync(new URL('./fixtures/wide-480p.webm', import.meta.url));
+    await page.route(/\/api\/view\?.*filename=Latent_[^&]*\.webm/, (route) => {
+      const range = /bytes=(\d+)-(\d*)/.exec(route.request().headers()['range'] ?? '');
+      if (!range) {
+        return route.fulfill({
+          status: 200,
+          headers: { 'content-type': 'video/webm', 'accept-ranges': 'bytes' },
+          body: clip,
+        });
+      }
+      const start = Number(range[1]);
+      const end = range[2] ? Math.min(Number(range[2]), clip.length - 1) : clip.length - 1;
+      return route.fulfill({
+        status: 206,
+        headers: {
+          'content-type': 'video/webm',
+          'accept-ranges': 'bytes',
+          'content-range': `bytes ${start}-${end}/${clip.length}`,
+        },
+        body: clip.subarray(start, end + 1),
+      });
+    });
+
+    await open(page, '/');
+    await openModule(page, 'Cut');
+    await page.getByRole('button', { name: 'Cut a kite to shrink' }).click();
+    await expect(page.getByTestId('cut-time')).toHaveText(/\/ 0:02\.0$/);
+
+    // Before: the clip as it plays, and its file size read without downloading it.
+    await expect(page.getByTestId('cut-size-before')).toHaveText('854 × 480');
+    await expect(page.getByTestId('cut-bytes-before')).toHaveText('48.2 KB');
+    await expect(page.getByTestId('cut-size-after')).toHaveText('854 × 480');
+
+    // Only sizes that make it smaller are offered.
+    const sizes = page.getByRole('group', { name: 'Size' });
+    await expect(sizes.getByRole('button')).toHaveText(['Original size', '360p']);
+    await sizes.getByRole('button', { name: '360p' }).click();
+    await expect(page.getByTestId('cut-size-after')).toHaveText('640 × 360');
+    // Fewer pixels, an estimated smaller file, and said to be an estimate.
+    await expect(page.getByTestId('cut-bytes-after')).toHaveText(/^≈ 31\.\d KB\s?−3\d %$/);
+    await expect(page.getByTestId('cut-sizes')).toContainText('an estimate');
+    await page.screenshot({ path: 'test-results/cut-sizes.png' });
+
+    await page.getByRole('button', { name: 'Export the cut' }).click();
+    // Once the run is done, the file it wrote is measured instead.
+    await expect(page.getByTestId('cut-sizes')).toContainText('Measured on the exported file', {
+      timeout: 60_000,
+    });
+    await expect(page.getByTestId('cut-bytes-after')).not.toContainText('≈');
+    await expect(page.getByTestId('cut-bytes-after')).toHaveText(/\d/);
+
+    const cut = await withApi(async (ctx) => {
+      const gallery = (await (await ctx.get('/api/gallery')).json()) as {
+        items: { title: string; params: { label: string; value: string }[] }[];
+      };
+      return gallery.items.find((item) => item.title.includes('a kite to shrink — cut:'));
+    });
+    expect(cut?.title).toMatch(/, 640×360$/);
+    expect(cut?.params[0]).toMatchObject({ label: 'Size', value: '640 × 360' });
+  });
+
+  /*
    * Any clip in any browsable folder: here one in a folder of its own, which
    * ComfyUI's /view cannot serve, so it plays through comfyllama's file route.
    */

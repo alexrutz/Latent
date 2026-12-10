@@ -9,6 +9,7 @@ import {
   referenceParts,
   referenceToImage,
   validParts,
+  validSize,
   type ComfyImageRef,
   type CutRequest,
   type CutResult,
@@ -58,6 +59,13 @@ export function registerCutRoutes(app: FastifyInstance, ctx: AppContext): void {
       } satisfies CutResult);
     }
     const mode = body.mode === 'separate' ? 'separate' : 'join';
+    // Absent is "keep the clip's size"; present but nonsense is a mistake to say out loud.
+    const size = body.size === undefined || body.size === null ? null : validSize(body.size);
+    if (body.size && !size) {
+      return reply.code(400).send({
+        error: 'The size to scale to has to be even on both sides, between 16 and 8192 pixels.',
+      } satisfies CutResult);
+    }
     const name = cleanName(body.name) || filename.replace(/\.[^.]+$/, '');
 
     let clip: string;
@@ -101,14 +109,16 @@ export function registerCutRoutes(app: FastifyInstance, ctx: AppContext): void {
     const built = buildCutGraph(clip, parts, objectInfo, {
       mode,
       prefix: `Latent/cut/${slug(name)}`,
+      size,
     });
     if ('error' in built) return { error: built.error } satisfies CutResult;
 
     const seconds = parts.reduce((total, part) => total + (part.end - part.start), 0);
     const what =
-      mode === 'separate'
+      (mode === 'separate'
         ? `${parts.length} part${parts.length === 1 ? '' : 's'}, each on its own`
-        : `${parts.length} part${parts.length === 1 ? '' : 's'}, ${formatCutTime(seconds)}`;
+        : `${parts.length} part${parts.length === 1 ? '' : 's'}, ${formatCutTime(seconds)}`) +
+      (size ? `, ${size.width}×${size.height}` : '');
     try {
       const result = await ctx.orchestrator.submit({
         graph: built.graph,
@@ -117,12 +127,24 @@ export function registerCutRoutes(app: FastifyInstance, ctx: AppContext): void {
         title: `${name} — cut: ${what}`,
         values: {},
         seeds: {},
-        params: parts.map((part, index) => ({
-          key: `part${index + 1}`,
-          label: `Part ${index + 1}`,
-          value: `${formatCutTime(part.start)} – ${formatCutTime(part.end)}`,
-          primary: index < 3,
-        })),
+        params: [
+          ...(size
+            ? [
+                {
+                  key: 'size',
+                  label: 'Size',
+                  value: `${size.width} × ${size.height}`,
+                  primary: true,
+                },
+              ]
+            : []),
+          ...parts.map((part, index) => ({
+            key: `part${index + 1}`,
+            label: `Part ${index + 1}`,
+            value: `${formatCutTime(part.start)} – ${formatCutTime(part.end)}`,
+            primary: index < 3,
+          })),
+        ],
       });
       return { generationId: result.generationId } satisfies CutResult;
     } catch (cause) {
