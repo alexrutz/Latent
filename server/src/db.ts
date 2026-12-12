@@ -2176,6 +2176,47 @@ export class Store {
    * both, the old guess — kept because a live preview arriving over the socket
    * has no row yet.
    */
+  /**
+   * The gallery runs that show one ComfyUI file, by its folder, subfolder and
+   * name. A subfolder is compared with `/` either way: ComfyUI on Windows
+   * reports `Latent\\cut`, a folder scan says `Latent/cut`.
+   */
+  galleryUsesOf(ref: { filename: string; subfolder: string; type: string }): {
+    generationId: string;
+    title: string;
+  }[] {
+    return this.db
+      .prepare<[string, string, string], { generationId: string; title: string }>(
+        `SELECT DISTINCT g.id AS generationId, g.title AS title
+           FROM images i JOIN generations g ON g.id = i.generation_id
+          WHERE i.filename = ? AND REPLACE(i.subfolder, '\\', '/') = ? AND i.type = ?`,
+      )
+      .all(ref.filename, ref.subfolder.replace(/\\/g, '/'), ref.type);
+  }
+
+  /**
+   * Show another, identical file wherever the gallery showed this one.
+   *
+   * For a spare copy that was removed: its runs keep their picture, from the
+   * copy that stayed. A run that already holds the kept file loses only the
+   * row for the removed one, which was the same picture twice. Returns how
+   * many gallery pictures now point at the kept file.
+   */
+  repointImages(
+    from: { filename: string; subfolder: string; type: string },
+    to: { filename: string; subfolder: string; type: string },
+  ): number {
+    const match = `filename = ? AND REPLACE(subfolder, '\\', '/') = ? AND type = ?`;
+    const fromArgs = [from.filename, from.subfolder.replace(/\\/g, '/'), from.type] as const;
+    return this.db.transaction(() => {
+      const moved = this.db
+        .prepare(`UPDATE OR IGNORE images SET filename = ?, subfolder = ?, type = ? WHERE ${match}`)
+        .run(to.filename, to.subfolder, to.type, ...fromArgs).changes;
+      this.db.prepare(`DELETE FROM images WHERE ${match}`).run(...fromArgs);
+      return moved;
+    })();
+  }
+
   findImage(
     ref: ComfyImageRef & { id?: number },
     generationId?: string,

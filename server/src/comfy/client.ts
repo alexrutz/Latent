@@ -3,10 +3,14 @@ import { Agent } from 'undici';
 import type {
   ApiWorkflow,
   ComfyImageRef,
+  DuplicateScanRequest,
+  DuplicateScanStatus,
   HistoryResponse,
   ObjectInfo,
   PromptResponse,
   QueueResponse,
+  RemoveCopiesResult,
+  RemoveCopy,
   SystemStats,
   UploadImageResponse,
 } from '@latent/shared';
@@ -392,6 +396,34 @@ export class ComfyClient {
   /** The SHA256 of one model file. Slow for a checkpoint — only when asked. */
   modelHash(folder: string, name: string): Promise<{ sha256: string }> {
     return this.json('/comfyllama/models/hash', { query: { folder, name } });
+  }
+
+  /** The duplicate scan comfyllama runs in the background, as it stands. */
+  duplicatesStatus(): Promise<DuplicateScanStatus> {
+    return this.json('/comfyllama/duplicates/scan');
+  }
+
+  startDuplicates(body: DuplicateScanRequest): Promise<DuplicateScanStatus> {
+    return this.json('/comfyllama/duplicates/scan', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  cancelDuplicates(): Promise<DuplicateScanStatus> {
+    return this.json('/comfyllama/duplicates/scan', { method: 'DELETE' });
+  }
+
+  /** Remove spare copies; comfyllama re-checks each against the copy kept. */
+  removeCopies(remove: RemoveCopy[]): Promise<Omit<RemoveCopiesResult, 'galleryMoved'>> {
+    return this.json('/comfyllama/duplicates/remove', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ remove }),
+      // Every copy is read again before it goes: big videos take a while.
+      signal: AbortSignal.timeout(10 * 60_000),
+    });
   }
 
   browseList(query: Record<string, string | number | undefined>): Promise<unknown> {

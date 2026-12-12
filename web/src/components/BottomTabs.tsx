@@ -60,6 +60,7 @@ export const MORE: Tab[] = [
   // ✂ with the text-style selector, so it is a mark like the rest and not
   // the platform's coloured scissors emoji.
   { to: '/cut', label: 'Cut', icon: '✂︎' },
+  { to: '/duplicates', label: 'Duplicates', icon: '⧉' },
 ];
 
 /** Where the "more" tab sits, so Chat keeps the middle. */

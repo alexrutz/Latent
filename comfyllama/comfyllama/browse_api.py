@@ -1,7 +1,7 @@
 """The HTTP routes behind the folder browser.
 
-Three of them, and nothing else: what folders exist, what is in one, and a
-thumbnail. Everything they are allowed to reach is decided by
+What folders exist, what is in one, a thumbnail, a clip or sound itself, and
+finding and removing identical copies (see `comfyllama.duplicates`). Everything they are allowed to reach is decided by
 `comfyllama.browse` — these are the transport, not the policy, and the split is
 what lets the policy be tested without a server.
 
@@ -26,6 +26,8 @@ ROOTS_ROUTE = "/comfyllama/browse/roots"
 LIST_ROUTE = "/comfyllama/browse/list"
 THUMB_ROUTE = "/comfyllama/browse/thumb"
 FILE_ROUTE = "/comfyllama/browse/file"
+DUPLICATES_ROUTE = "/comfyllama/duplicates/scan"
+REMOVE_COPIES_ROUTE = "/comfyllama/duplicates/remove"
 
 # How big a thumbnail is, and how many are kept.
 #
@@ -217,5 +219,48 @@ def register_routes() -> bool:
             path,
             headers={"Content-Type": content_type, "Cache-Control": "private, max-age=3600"},
         )
+
+    # Identical files: one scan at a time in the background, its progress and
+    # result read back; and removal of spare copies, which re-checks every one.
+    from .duplicates import JOB, DuplicateError, remove_copies
+
+    @routes.get(DUPLICATES_ROUTE)
+    async def get_duplicates(request):  # pragma: no cover - needs a running server
+        return web.json_response(JOB.status())
+
+    @routes.post(DUPLICATES_ROUTE)
+    async def start_duplicates(request):  # pragma: no cover - needs a running server
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        roots = body.get("roots") if isinstance(body, dict) else None
+        kinds = body.get("kinds") if isinstance(body, dict) else None
+        try:
+            status = JOB.start(
+                [str(key) for key in roots] if isinstance(roots, list) and roots else None,
+                [str(kind) for kind in kinds] if isinstance(kinds, list) and kinds else None,
+            )
+        except DuplicateError as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+        return web.json_response(status)
+
+    @routes.delete(DUPLICATES_ROUTE)
+    async def cancel_duplicates(request):  # pragma: no cover - needs a running server
+        return web.json_response(JOB.cancel())
+
+    @routes.post(REMOVE_COPIES_ROUTE)
+    async def remove_duplicate_copies(request):  # pragma: no cover - needs a running server
+        try:
+            body = await request.json()
+        except Exception:
+            return web.json_response({"error": "Send the copies to remove as JSON."}, status=400)
+        requests = body.get("remove") if isinstance(body, dict) else None
+        try:
+            result = await asyncio.to_thread(remove_copies, requests)
+        except DuplicateError as exc:
+            return web.json_response({"error": str(exc)}, status=400)
+        JOB.forget(result["removed"])
+        return web.json_response(result)
 
     return True

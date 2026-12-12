@@ -108,6 +108,26 @@ replace the root, a symlink pointing outside is refused, and `/renders-private`
 is not inside `/renders`. Recursive listings do not follow symlinks, so a link
 back up the tree cannot make the walk loop.
 
+## Finding duplicate files
+
+Latent's **More → Duplicates** screen finds files that are byte-for-byte the
+same — a picture uploaded twice, two renders of one seed, the copy Latent made
+of a clip to cut it — in any of the folders above, and removes the spare
+copies. The work happens here, on the machine the files are on:
+
+- **Scanning** walks the chosen folders (all but `temp` by default, hidden
+  folders skipped), compares sizes first, then the first and last 64 KB of
+  files that share a size, and reads whole files only when even those agree.
+  A folder offered under two names is one folder, not a pair. Fingerprints are
+  remembered while a file is unchanged, so a second scan reads almost nothing.
+  The scan runs in the background: `POST /comfyllama/duplicates/scan` starts
+  it, `GET` reads its progress and result, `DELETE` stops it.
+- **Removing** (`POST /comfyllama/duplicates/remove`) names each copy to remove
+  *and* the copy it is kept for. Both go through the browser's own path checks,
+  both are read again, and a copy goes only if the one kept is still there,
+  still a different file and still identical — and not itself being removed.
+  So nothing that exists once can be deleted through it, whatever is asked.
+
 ## MiniMax H3 references
 
 `MiniMaxH3ReferenceToVideo` takes its references through **autogrow** inputs —

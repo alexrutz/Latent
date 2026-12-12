@@ -1,4 +1,8 @@
 import type {
+  DuplicateScanRequest,
+  DuplicateScanStatus,
+  RemoveCopiesResult,
+  RemoveCopy,
   ObjectInfo,
   ParamSchema,
   CreateStudyRequest,
@@ -707,6 +711,20 @@ export const api = {
   /* ---------------------------------------------------------------- */
 
   browseRoots: () => request<{ roots: BrowseRoot[] }>('/api/browse/roots'),
+
+  duplicates: () => request<DuplicateScanStatus>('/api/duplicates'),
+  scanDuplicates: (body: DuplicateScanRequest) =>
+    request<DuplicateScanStatus>('/api/duplicates/scan', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  cancelDuplicates: () =>
+    request<DuplicateScanStatus>('/api/duplicates/scan', { method: 'DELETE' }),
+  removeCopies: (remove: RemoveCopy[]) =>
+    request<RemoveCopiesResult>('/api/duplicates/remove', {
+      method: 'POST',
+      body: JSON.stringify({ remove }),
+    }),
 
   browseFolder: (params: {
     root: string;

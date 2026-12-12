@@ -15,6 +15,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
 import type {
+  DuplicateScanStatus,
+  RemoveCopiesResult,
   AppInfo,
   AppSettings,
   ChatMessage,
@@ -3174,6 +3176,93 @@ describe('browsing an output folder', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 40_000);
+});
+
+/*
+ * Identical files: two runs of one seed make the same picture twice. The scan
+ * finds the pair and says which runs show each; removing one copy keeps both
+ * runs, showing the copy that stayed.
+ */
+describe('duplicate media', () => {
+  it('finds two identical renders and removes one, keeping both runs', async () => {
+    const { id: workflowId } = await json<WorkflowDetail>(
+      api('/api/workflows', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Twins', graph: sd15Txt2Img }),
+      }),
+    );
+    const render = async (prompt: string) => {
+      const { generationIds } = await json<{ generationIds: string[] }>(
+        api('/api/generate', {
+          method: 'POST',
+          body: JSON.stringify({
+            workflowId,
+            values: { '6.text': prompt, '3.seed': 777_001 },
+            randomizeSeeds: false,
+          }),
+        }),
+      );
+      return waitFor(async () => {
+        const record = await json<GenerationRecord>(api(`/api/gallery/${generationIds[0]}`));
+        return record.status === 'completed' ? record : null;
+      }, 20_000);
+    };
+    const first = await render('the same twin');
+    const second = await render('the same twin');
+    const names = [first.images[0]!.filename, second.images[0]!.filename];
+
+    const scan = await json<DuplicateScanStatus>(
+      api('/api/duplicates/scan', { method: 'POST', body: JSON.stringify({ kinds: ['image'] }) }),
+    );
+    expect(scan.state).toBe('done');
+    const group = scan.result!.groups.find((candidate) =>
+      names.every((name) => candidate.files.some((file) => file.name === name)),
+    );
+    expect(group).toBeDefined();
+    const [kept, spare] = names.map((name) => group!.files.find((file) => file.name === name)!);
+    // Each copy knows the run that shows it.
+    expect(kept!.gallery?.map((use) => use.generationId)).toEqual([first.id]);
+    expect(spare!.gallery?.map((use) => use.generationId)).toEqual([second.id]);
+
+    // A copy the gallery shows cannot be swapped for one the gallery cannot show.
+    const refused = await json<RemoveCopiesResult>(
+      api('/api/duplicates/remove', {
+        method: 'POST',
+        body: JSON.stringify({
+          remove: [{ root: 'output', path: spare!.path, keep: { root: 'clips', path: 'x.png' } }],
+        }),
+      }),
+    );
+    expect(refused.removed).toEqual([]);
+    expect(refused.skipped[0]?.reason).toMatch(/gallery shows this copy/);
+
+    const removed = await json<RemoveCopiesResult>(
+      api('/api/duplicates/remove', {
+        method: 'POST',
+        body: JSON.stringify({
+          remove: [
+            { root: 'output', path: spare!.path, keep: { root: 'output', path: kept!.path } },
+          ],
+        }),
+      }),
+    );
+    expect(removed.removed).toEqual([{ root: 'output', path: spare!.path }]);
+    expect(removed.galleryMoved).toBe(1);
+
+    // The second run is still there, now showing the copy that stayed.
+    const after = await json<GenerationRecord>(api(`/api/gallery/${second.id}`));
+    expect(after.images.map((image) => image.filename)).toEqual([kept!.name]);
+    const view = await api(
+      `/api/view?${new URLSearchParams({ filename: kept!.name, subfolder: '', type: 'output' })}`,
+    );
+    expect(view.status).toBe(200);
+
+    // And the scan no longer lists the pair.
+    const again = await json<DuplicateScanStatus>(api('/api/duplicates'));
+    expect(again.result!.groups.some((candidate) => candidate.hash === group!.hash)).toBe(false);
+
+    expect((await api('/api/duplicates/remove', { method: 'POST', body: '{}' })).status).toBe(400);
+  }, 60_000);
 });
 
 /**

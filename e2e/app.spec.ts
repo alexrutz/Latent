@@ -10120,3 +10120,100 @@ test.describe('restarting Latent', () => {
     );
   });
 });
+
+test.describe('duplicate media', () => {
+  /*
+   * Two runs of one seed make the same picture twice. The scan finds the pair,
+   * keeps the copy chosen, removes the other, and both runs stay in the
+   * gallery. Copies other tests left behind are left as they are.
+   */
+  test('finds two identical renders and removes the spare copy', async ({ page }) => {
+    const ids = await withApi(async (ctx) => {
+      const workflow = (await (
+        await ctx.post('/api/workflows', { data: { name: 'Twins', graph: sd15Txt2Img } })
+      ).json()) as { id: string };
+      const made: string[] = [];
+      for (let i = 0; i < 2; i += 1) {
+        const queued = (await (
+          await ctx.post('/api/generate', {
+            data: {
+              workflowId: workflow.id,
+              values: { '6.text': 'two of a kind', '3.seed': 424_242 },
+              randomizeSeeds: false,
+            },
+          })
+        ).json()) as { generationIds: string[] };
+        made.push(queued.generationIds[0]!);
+      }
+      return made;
+    });
+    // Both finished: their files, in the order they were made.
+    let filenames: string[] = [];
+    await expect
+      .poll(
+        async () =>
+          withApi(async (ctx) => {
+            const records = await Promise.all(
+              ids.map(
+                async (id) =>
+                  (await (await ctx.get(`/api/gallery/${id}`)).json()) as {
+                    status: string;
+                    images: { filename: string }[];
+                  },
+              ),
+            );
+            if (!records.every((record) => record.status === 'completed')) return false;
+            filenames = records.map((record) => record.images[0]!.filename);
+            return true;
+          }),
+        { timeout: 30_000 },
+      )
+      .toBe(true);
+
+    await open(page, '/');
+    await openModule(page, 'Duplicates');
+    await expect(page.getByRole('heading', { name: 'Duplicates' })).toBeVisible();
+    await page.getByRole('button', { name: 'Find duplicates' }).click();
+    await expect(page.getByTestId('duplicates-summary')).toContainText('spare cop');
+
+    // Only this pair: every other group is left as it is.
+    const groups = page.getByTestId('duplicate-group');
+    const count = await groups.count();
+    for (let i = 0; i < count; i += 1) {
+      const group = groups.nth(i);
+      if (!(await group.textContent())?.includes(filenames[0]!)) {
+        await group.getByRole('button', { name: 'Leave as is' }).click();
+      }
+    }
+    const ours = groups.filter({ hasText: filenames[0]! });
+    await expect(ours).toContainText(filenames[1]!);
+    await expect(ours).toContainText('in the gallery: two of a kind');
+    // The older copy is kept unless told otherwise; keep the newer one instead.
+    await ours.getByRole('radio', { name: `Keep output/${filenames[1]}` }).check();
+    await expect(ours.getByText('Remove', { exact: true })).toHaveCount(1);
+    await page.screenshot({ path: 'test-results/duplicates.png' });
+
+    await page.getByRole('button', { name: /^Remove 1 spare copy/ }).click();
+    await page.getByRole('button', { name: 'Remove 1 copy' }).click();
+    await expect(page.getByTestId('duplicates-outcome')).toContainText('Removed 1 copy.');
+    await expect(page.getByTestId('duplicates-outcome')).toContainText(
+      '1 gallery picture now shows the copy that stayed.',
+    );
+    await expect(groups.filter({ hasText: filenames[0]! })).toHaveCount(0);
+
+    // Both runs are still in the gallery, both showing the copy kept.
+    const after = await withApi(async (ctx) =>
+      Promise.all(
+        ids.map(
+          async (id) =>
+            (
+              (await (await ctx.get(`/api/gallery/${id}`)).json()) as {
+                images: { filename: string }[];
+              }
+            ).images[0]!.filename,
+        ),
+      ),
+    );
+    expect(after).toEqual([filenames[1], filenames[1]]);
+  });
+});

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import fastifyMultipart from '@fastify/multipart';
 import fastifyWebsocket from '@fastify/websocket';
@@ -560,7 +560,11 @@ export function createMockComfy(options: MockComfyOptions = {}): MockComfy {
   /* Routes (registered at both `/x` and `/api/x`, like recent ComfyUI) */
   /* ---------------------------------------------------------------- */
 
-  function route(method: 'GET' | 'POST', path: string, handler: RouteHandlerMethod): void {
+  function route(
+    method: 'GET' | 'POST' | 'DELETE',
+    path: string,
+    handler: RouteHandlerMethod,
+  ): void {
     // A stock ComfyUI has none of these, and Fastify's own 404 is exactly what
     // it answers with — which is the condition Latent's "install comfyllama"
     // message is written for, so it is left to happen rather than faked.
@@ -980,6 +984,113 @@ export function createMockComfy(options: MockComfyOptions = {}): MockComfy {
        * here to be honest with.
        */
       return reply.header('content-type', 'image/png').send(stored);
+    });
+
+    /*
+     * Identical files, found the way comfyllama finds them: by content. The
+     * mock's files are its renders and uploads, and two runs of one seed make
+     * the same bytes, so the duplicates here are real ones. The scan finishes
+     * at once; removal checks the kept copy is still there and identical.
+     */
+    let duplicateScan: Record<string, unknown> = { state: 'idle' };
+    const fingerprint = (data: Buffer) => createHash('sha1').update(data).digest('hex');
+    const splitKey = (key: string) => {
+      const [root, subfolder, ...rest] = key.split('/');
+      const name = rest.join('/');
+      return { root: root!, path: subfolder ? `${subfolder}/${name}` : name, name };
+    };
+    const keyOf = (root: string, path: string) => {
+      const cut = path.lastIndexOf('/');
+      return cut < 0 ? `${root}//${path}` : `${root}/${path.slice(0, cut)}/${path.slice(cut + 1)}`;
+    };
+    const scanDuplicates = (roots: string[] | undefined, kinds: string[] | undefined) => {
+      const extensions: Record<string, RegExp> = {
+        image: /\.(png|jpe?g|webp|gif)$/i,
+        video: /\.(webm|mp4|mov)$/i,
+        audio: /\.(wav|mp3|flac)$/i,
+      };
+      const wanted = (kinds?.length ? kinds : Object.keys(extensions)).map(
+        (kind) => extensions[kind],
+      );
+      const byHash = new Map<string, Record<string, unknown>[]>();
+      let scanned = 0;
+      [...files.entries()].forEach(([key, data], index) => {
+        const file = splitKey(key);
+        if (roots?.length ? !roots.includes(file.root) : file.root === 'temp') return;
+        if (!wanted.some((pattern) => pattern?.test(file.name))) return;
+        scanned += 1;
+        const hash = fingerprint(data);
+        const entry = { ...file, size: data.length, mtime: 1_700_000_000 + index };
+        byHash.set(hash, [...(byHash.get(hash) ?? []), entry]);
+      });
+      const groups = [...byHash.entries()]
+        .filter(([, same]) => same.length > 1)
+        .map(([hash, same]) => ({ hash, size: same[0]!.size, files: same }));
+      return {
+        roots: roots?.length ? roots : ['output', 'input', 'clips'],
+        kinds: kinds?.length ? kinds : Object.keys(extensions),
+        scanned,
+        truncated: false,
+        stopped: false,
+        groups,
+        seconds: 0.01,
+      };
+    };
+
+    route('GET', '/comfyllama/duplicates/scan', async () => duplicateScan);
+    route('POST', '/comfyllama/duplicates/scan', async (request, reply) => {
+      const body = (request.body ?? {}) as { roots?: string[]; kinds?: string[] };
+      if (body.roots?.some((root) => !['output', 'input', 'temp', 'clips'].includes(root))) {
+        return reply.code(400).send({ error: 'Not a folder this server offers.' });
+      }
+      duplicateScan = { state: 'done', result: scanDuplicates(body.roots, body.kinds) };
+      return duplicateScan;
+    });
+    route('DELETE', '/comfyllama/duplicates/scan', async () => duplicateScan);
+    route('POST', '/comfyllama/duplicates/remove', async (request) => {
+      const body = (request.body ?? {}) as {
+        remove?: { root: string; path: string; keep: { root: string; path: string } }[];
+      };
+      const requests = body.remove ?? [];
+      const removing = new Set(requests.map((item) => keyOf(item.root, item.path)));
+      const removed: { root: string; path: string }[] = [];
+      const skipped: { root: string; path: string; reason: string }[] = [];
+      for (const item of requests) {
+        const key = keyOf(item.root, item.path);
+        const keep = keyOf(item.keep.root, item.keep.path);
+        const data = files.get(key);
+        const kept = files.get(keep);
+        const reason = !data
+          ? 'That is not a file.'
+          : !kept
+            ? 'The copy to keep is not there.'
+            : key === keep
+              ? 'That is the copy being kept.'
+              : removing.has(keep)
+                ? 'The copy to keep is being removed too.'
+                : fingerprint(data) !== fingerprint(kept)
+                  ? 'The two files are no longer identical.'
+                  : null;
+        if (reason) {
+          skipped.push({ root: item.root, path: item.path, reason });
+          continue;
+        }
+        files.delete(key);
+        removed.push({ root: item.root, path: item.path });
+      }
+      const result = duplicateScan.result as ReturnType<typeof scanDuplicates> | undefined;
+      if (result) {
+        const gone = new Set(removed.map((item) => keyOf(item.root, item.path)));
+        result.groups = result.groups
+          .map((group) => ({
+            ...group,
+            files: group.files.filter(
+              (file) => !gone.has(keyOf(String(file.root), String(file.path))),
+            ),
+          }))
+          .filter((group) => group.files.length > 1);
+      }
+      return { removed, skipped };
     });
 
     route('POST', '/upload/image', async (request, reply) => {
