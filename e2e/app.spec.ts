@@ -8206,7 +8206,24 @@ test.describe('generating video', () => {
     await expect(page.getByTestId('cut-sizes')).toContainText('an estimate');
     await page.screenshot({ path: 'test-results/cut-sizes.png' });
 
+    // Saved where it is chosen to be: a folder inside ComfyUI's output folder,
+    // walked into and then made up new, and remembered for the next cut.
+    await expect(page.getByTestId('cut-folder')).toHaveText('output/Latent/cut');
+    await page.getByRole('button', { name: 'Change…' }).click();
+    const picker = page.getByTestId('cut-folder-picker');
+    await picker.getByRole('button', { name: 'output', exact: true }).click();
+    await picker.getByRole('button', { name: '📁 monday' }).click();
+    await picker.getByRole('textbox', { name: 'New folder' }).fill('edits');
+    await picker.getByRole('button', { name: 'Add' }).click();
+    await page.screenshot({ path: 'test-results/cut-folder.png' });
+    await picker.getByRole('button', { name: 'Save in output/monday/edits' }).click();
+    await expect(page.getByTestId('cut-folder')).toHaveText('output/monday/edits');
+
+    const request = page.waitForRequest(
+      (candidate) => candidate.url().endsWith('/api/cut') && candidate.method() === 'POST',
+    );
     await page.getByRole('button', { name: 'Export the cut' }).click();
+    expect(((await request).postDataJSON() as { folder?: string }).folder).toBe('monday/edits');
     // Once the run is done, the file it wrote is measured instead.
     await expect(page.getByTestId('cut-sizes')).toContainText('Measured on the exported file', {
       timeout: 60_000,
@@ -8222,6 +8239,9 @@ test.describe('generating video', () => {
     });
     expect(cut?.title).toMatch(/, 640×360$/);
     expect(cut?.params[0]).toMatchObject({ label: 'Size', value: '640 × 360' });
+
+    await page.reload();
+    await expect(page.getByTestId('cut-folder')).toHaveText('output/monday/edits');
   });
 
   /*

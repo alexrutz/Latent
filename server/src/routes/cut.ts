@@ -4,6 +4,9 @@ import type { FastifyInstance } from 'fastify';
 
 import {
   buildCutGraph,
+  cleanCutFolder,
+  cutPrefix,
+  DEFAULT_CUT_FOLDER,
   formatCutTime,
   playsInVideoElement,
   referenceParts,
@@ -59,6 +62,16 @@ export function registerCutRoutes(app: FastifyInstance, ctx: AppContext): void {
       } satisfies CutResult);
     }
     const mode = body.mode === 'separate' ? 'separate' : 'join';
+    const folder =
+      body.folder === undefined || body.folder === null
+        ? DEFAULT_CUT_FOLDER
+        : cleanCutFolder(body.folder);
+    if (folder === null) {
+      return reply.code(400).send({
+        error:
+          'That folder cannot be used: it has to be a folder inside ComfyUI’s output folder, without “..”, a drive letter or characters like : * ? " < > |.',
+      } satisfies CutResult);
+    }
     // Absent is "keep the clip's size"; present but nonsense is a mistake to say out loud.
     const size = body.size === undefined || body.size === null ? null : validSize(body.size);
     if (body.size && !size) {
@@ -108,7 +121,7 @@ export function registerCutRoutes(app: FastifyInstance, ctx: AppContext): void {
     const objectInfo = await ctx.orchestrator.objectInfo().catch(() => ({}));
     const built = buildCutGraph(clip, parts, objectInfo, {
       mode,
-      prefix: `Latent/cut/${slug(name)}`,
+      prefix: cutPrefix(folder, slug(name)),
       size,
     });
     if ('error' in built) return { error: built.error } satisfies CutResult;

@@ -39,6 +39,12 @@ export interface CutRequest {
   /** What the export is called; the clip's own name when absent. */
   name?: string;
   /**
+   * Where in ComfyUI's output folder the export is saved, as a relative path
+   * (`Latent/cut`, `holiday/edits`). Absent is `DEFAULT_CUT_FOLDER`; empty is
+   * the output folder itself. See `cleanCutFolder` for what is accepted.
+   */
+  folder?: string;
+  /**
    * The size to scale to, as a player shows the picture; absent keeps the
    * clip's own. Worked out here (see `scaledSize`) rather than on ComfyUI's
    * side, so the size shown before the export is the size that comes out.
@@ -56,6 +62,43 @@ export interface CutResult {
   /** The run that makes the export: it lands in the gallery like any other. */
   generationId?: string;
   error?: string;
+}
+
+/** Where a cut is saved when nobody chose: inside ComfyUI's output folder. */
+export const DEFAULT_CUT_FOLDER = 'Latent/cut';
+
+/** Characters no folder name may hold on Windows, where ComfyUI often runs. */
+const FORBIDDEN_IN_NAME = /[<>:"|?*]/;
+
+/**
+ * A folder to save a cut in, made safe, or `null` when it cannot be one.
+ *
+ * Relative to ComfyUI's output folder — ComfyUI's Save Video refuses to write
+ * anywhere else, and this refuses first, with a sentence rather than a failed
+ * run. A backslash is read as `/` (a path typed on Windows), surrounding
+ * slashes and spaces are dropped, and `''` is the output folder itself.
+ * Refused: `..` and `.`, a drive or an absolute path, characters Windows does
+ * not allow in a name, a name ending in a dot or space, control characters,
+ * more than eight levels, or a name over 80 characters.
+ */
+export function cleanCutFolder(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  if ([...value].some((char) => char.charCodeAt(0) < 0x20)) return null;
+  const trimmed = value.trim().replace(/\\/g, '/');
+  if (/^[a-zA-Z]:/.test(trimmed)) return null;
+  const segments = trimmed.split('/').filter((segment) => segment.trim() !== '');
+  if (segments.length > 8) return null;
+  for (const segment of segments) {
+    if (segment === '.' || segment === '..') return null;
+    if (segment.length > 80 || FORBIDDEN_IN_NAME.test(segment)) return null;
+    if (/[. ]$/.test(segment) || /^ /.test(segment)) return null;
+  }
+  return segments.join('/');
+}
+
+/** The Save Video prefix for a cut: the folder, then the file's own name. */
+export function cutPrefix(folder: string, name: string): string {
+  return folder ? `${folder}/${name}` : name;
 }
 
 /**

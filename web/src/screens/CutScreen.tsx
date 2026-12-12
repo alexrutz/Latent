@@ -3,7 +3,9 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import {
+  cleanCutFolder,
   cutTimes,
+  DEFAULT_CUT_FOLDER,
   estimateCutBytes,
   formatBytes,
   formatCutTime,
@@ -33,7 +35,7 @@ import { api, imageUrl, thumbnailUrl } from '../api/client';
 import { FolderImagePicker } from '../components/FolderImagePicker';
 import { fileBytes, videoSize } from '../lib/mediaProbe';
 import { Toggle } from '../components/ParamControl';
-import { Button, Card, cn, EmptyState, ErrorNote, Spinner } from '../components/ui';
+import { Button, Card, cn, EmptyState, ErrorNote, Sheet, Spinner } from '../components/ui';
 
 /**
  * Cutting videos: mark cuts on a clip, keep or drop the parts between them,
@@ -311,6 +313,18 @@ function CutEditor({ clip, title }: { clip: ClipToCut; title?: string }) {
   const [natural, setNatural] = useState<CutSize | null>(null);
   /** The short side to scale to; `null` keeps the clip's own size. */
   const [shortSide, setShortSide] = useState<number | null>(null);
+  /** Where in ComfyUI's output folder the export goes; remembered for next time. */
+  const [folder, setFolderState] = useState(rememberedFolder);
+  const [choosingFolder, setChoosingFolder] = useState(false);
+  const setFolder = (next: string) => {
+    setFolderState(next);
+    setSent(null);
+    try {
+      localStorage.setItem(FOLDER_KEY, next);
+    } catch {
+      // Private mode: the choice holds for this visit only.
+    }
+  };
   /** The clip's file size, read without downloading it; `undefined` while asking. */
   const [sourceBytes, setSourceBytes] = useState<number | null | undefined>(undefined);
 
@@ -461,6 +475,7 @@ function CutEditor({ clip, title }: { clip: ClipToCut; title?: string }) {
         parts: kept.map(({ start, end }) => ({ start, end })),
         mode,
         name: name.trim() || undefined,
+        folder,
         ...(target ? { size: target } : {}),
       });
       if (result.error) setError(result.error);
@@ -743,6 +758,24 @@ function CutEditor({ clip, title }: { clip: ClipToCut; title?: string }) {
                 generationId={sent || null}
               />
             )}
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-muted">Save to</span>
+              <span className="min-w-0 flex-1 truncate font-mono" data-testid="cut-folder">
+                output{folder ? `/${folder}` : ''}
+              </span>
+              <Button variant="ghost" size="sm" onClick={() => setChoosingFolder(true)}>
+                Change…
+              </Button>
+            </div>
+            <OutputFolderPicker
+              open={choosingFolder}
+              start={folder}
+              onClose={() => setChoosingFolder(false)}
+              onChosen={(chosen) => {
+                setFolder(chosen);
+                setChoosingFolder(false);
+              }}
+            />
             <input
               value={name}
               onChange={(event) => setName(event.target.value)}
@@ -776,6 +809,186 @@ function CutEditor({ clip, title }: { clip: ClipToCut; title?: string }) {
 
       {error && <ErrorNote>{error}</ErrorNote>}
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Where the cut is saved                                              */
+/* ------------------------------------------------------------------ */
+
+const FOLDER_KEY = 'latent.cut.folder';
+
+function rememberedFolder(): string {
+  try {
+    const stored = localStorage.getItem(FOLDER_KEY);
+    const clean = stored === null ? null : cleanCutFolder(stored);
+    return clean ?? DEFAULT_CUT_FOLDER;
+  } catch {
+    return DEFAULT_CUT_FOLDER;
+  }
+}
+
+/**
+ * A folder inside ComfyUI's output folder: walked into, or made up new.
+ *
+ * Only the output folder, because ComfyUI's Save Video writes nowhere else —
+ * and a cut saved there is in the gallery like any other result. A folder
+ * that does not exist yet is fine: ComfyUI makes it when it saves. Without
+ * comfyllama there is no listing, and the path is typed instead.
+ */
+function OutputFolderPicker({
+  open,
+  start,
+  onClose,
+  onChosen,
+}: {
+  open: boolean;
+  start: string;
+  onClose: () => void;
+  onChosen: (folder: string) => void;
+}) {
+  const [path, setPath] = useState(start);
+  const [newName, setNewName] = useState('');
+  const [typed, setTyped] = useState(start);
+  useEffect(() => {
+    if (open) {
+      setPath(start);
+      setTyped(start);
+      setNewName('');
+    }
+  }, [open, start]);
+
+  const listing = useQuery({
+    queryKey: ['cut-output-folders', path],
+    queryFn: () =>
+      api.browseFolder({ root: 'output', path, kind: 'video', sort: 'name', order: 'asc' }),
+    enabled: open,
+    retry: false,
+  });
+  const segments = path ? path.split('/') : [];
+  const up = segments.slice(0, -1).join('/');
+  const missing = listing.isError;
+  const newPath = newName.trim() ? cleanCutFolder(path ? `${path}/${newName}` : newName) : null;
+  const typedPath = cleanCutFolder(typed);
+
+  return (
+    <Sheet open={open} onClose={onClose} title="Save the cut in" closeLabel="Cancel">
+      <div className="space-y-3" data-testid="cut-folder-picker">
+        <nav className="flex flex-wrap items-center gap-1 font-mono text-xs" aria-label="Folder">
+          <button type="button" className="text-accent" onClick={() => setPath('')}>
+            output
+          </button>
+          {segments.map((segment, index) => (
+            <span key={`${index}-${segment}`} className="flex items-center gap-1">
+              <span className="text-muted">/</span>
+              <button
+                type="button"
+                className="text-accent"
+                onClick={() => setPath(segments.slice(0, index + 1).join('/'))}
+              >
+                {segment}
+              </button>
+            </span>
+          ))}
+        </nav>
+
+        {listing.isPending && (
+          <div className="grid place-items-center py-4">
+            <Spinner className="size-5 text-muted" />
+          </div>
+        )}
+        {missing && path !== '' && (
+          <p className="text-xs text-muted">
+            A new folder: ComfyUI makes it when the cut is saved.
+          </p>
+        )}
+        {listing.data && (
+          <ul className="divide-y divide-line rounded-lg bg-surface-2">
+            {path !== '' && (
+              <li>
+                <button
+                  type="button"
+                  className="w-full px-3 py-2 text-left text-sm text-muted"
+                  onClick={() => setPath(up)}
+                >
+                  ↑ Up
+                </button>
+              </li>
+            )}
+            {listing.data.folders.map((entry) => (
+              <li key={entry.path}>
+                <button
+                  type="button"
+                  className="w-full truncate px-3 py-2 text-left text-sm"
+                  onClick={() => setPath(entry.path)}
+                >
+                  📁 {entry.name}
+                </button>
+              </li>
+            ))}
+            {listing.data.folders.length === 0 && (
+              <li className="px-3 py-2 text-xs text-muted">No folders in here.</li>
+            )}
+          </ul>
+        )}
+
+        {missing && path === '' ? (
+          /*
+           * No listing at all — comfyllama is missing or too old — so the
+           * folder is typed. It is still checked the way the server checks it.
+           */
+          <div className="space-y-1.5">
+            <input
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+              aria-label="Folder inside the output folder"
+              placeholder="Latent/cut"
+              className="w-full rounded-lg bg-surface-2 px-3 py-2 font-mono text-sm focus:outline-none"
+            />
+            {typedPath === null && (
+              <p className="text-xs text-danger">
+                Inside the output folder only: no “..”, no drive letter, no : * ? &quot; &lt; &gt;
+                |.
+              </p>
+            )}
+            <Button
+              variant="primary"
+              disabled={typedPath === null}
+              onClick={() => typedPath !== null && onChosen(typedPath)}
+            >
+              Save here
+            </Button>
+          </div>
+        ) : (
+          <>
+            <div className="flex gap-2">
+              <input
+                value={newName}
+                onChange={(event) => setNewName(event.target.value)}
+                aria-label="New folder"
+                placeholder="New folder"
+                className="min-w-0 flex-1 rounded-lg bg-surface-2 px-3 py-2 text-sm focus:outline-none"
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={newPath === null}
+                onClick={() => {
+                  if (newPath === null) return;
+                  setPath(newPath);
+                  setNewName('');
+                }}
+              >
+                Add
+              </Button>
+            </div>
+            <Button variant="primary" onClick={() => onChosen(path)}>
+              Save in output{path ? `/${path}` : ''}
+            </Button>
+          </>
+        )}
+      </div>
+    </Sheet>
   );
 }
 

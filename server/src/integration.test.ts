@@ -7285,6 +7285,8 @@ describe('video workflows', () => {
           mode: 'join',
           name: 'Smaller',
           size: { width: 640, height: 360 },
+          // Typed on Windows: read as a folder inside the output folder.
+          folder: 'holiday\\edits',
         }),
       }),
     );
@@ -7295,6 +7297,28 @@ describe('video workflows', () => {
     }, 20_000);
     expect(done.title).toBe('Smaller — cut: 1 part, 0:02.0, 640×360');
     expect(done.params[0]).toMatchObject({ label: 'Size', value: '640 × 360' });
+
+    // Saved where it was asked to be: what ComfyUI received says so.
+    const history = (await (await fetch(`${mockUrl}/history/${done.promptId}`)).json()) as Record<
+      string,
+      {
+        prompt: [
+          number,
+          string,
+          Record<string, { class_type: string; inputs: { filename_prefix?: string } }>,
+        ];
+      }
+    >;
+    const graph = history[done.promptId]!.prompt[2];
+    const save = Object.values(graph).find((node) => node.class_type === 'SaveVideo');
+    expect(save?.inputs.filename_prefix).toBe('holiday/edits/smaller');
+
+    // A folder outside the output folder is refused before anything is queued.
+    const outside = await api('/api/cut', {
+      method: 'POST',
+      body: JSON.stringify({ source, parts: [{ start: 0, end: 1 }], mode: 'join', folder: '../x' }),
+    });
+    expect(outside.status).toBe(400);
   }, 40_000);
 
   /*

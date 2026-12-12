@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { objectInfoFixture } from './fixtures/objectInfo.js';
 import {
   buildCutGraph,
+  cleanCutFolder,
+  cutPrefix,
   CUT_SHORT_SIDES,
   cutTimes,
   estimateCutBytes,
@@ -278,5 +280,42 @@ describe('making a clip smaller', () => {
     expect(sizeChange(100, 38)).toBe('−62 %');
     expect(sizeChange(100, 120)).toBe('+20 %');
     expect(sizeChange(0, 10)).toBe('');
+  });
+});
+
+describe('where a cut is saved', () => {
+  it('takes any folder inside the output folder, written either way', () => {
+    expect(cleanCutFolder('Latent/cut')).toBe('Latent/cut');
+    expect(cleanCutFolder(' /holiday/edits/ ')).toBe('holiday/edits');
+    expect(cleanCutFolder('holiday\\edits')).toBe('holiday/edits');
+    expect(cleanCutFolder('a//b')).toBe('a/b');
+    // Nothing is the output folder itself.
+    expect(cleanCutFolder('')).toBe('');
+    expect(cleanCutFolder('Ferien 2026/Mallorca – Tag 1')).toBe('Ferien 2026/Mallorca – Tag 1');
+  });
+
+  it('refuses anything that would leave it, or that Windows cannot name', () => {
+    for (const bad of [
+      '../secret',
+      'a/../../b',
+      './a',
+      'C:/Windows',
+      'c:relative',
+      'what?',
+      'a:b',
+      'name.',
+      'name /b',
+      'tab\there',
+      'a/b/c/d/e/f/g/h/i',
+      'x'.repeat(81),
+    ]) {
+      expect(cleanCutFolder(bad), bad).toBeNull();
+    }
+    expect(cleanCutFolder(42)).toBeNull();
+  });
+
+  it('puts the file under the folder, or straight in the output folder', () => {
+    expect(cutPrefix('holiday/edits', 'walk')).toBe('holiday/edits/walk');
+    expect(cutPrefix('', 'walk')).toBe('walk');
   });
 });
