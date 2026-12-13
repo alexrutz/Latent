@@ -83,6 +83,7 @@ import { FormPreview } from '../components/FormPreview';
 import { ArrangementButton } from '../components/FieldArrangement';
 import { UpdateSection } from '../components/UpdateSoftware';
 import { RestartSection } from '../components/RestartLatent';
+import { ModulesSettings } from '../components/ModulesSettings';
 import { WanderSetup } from '../components/WanderSetup';
 import { Button, Card, cn, ErrorNote, Row, Sheet, Spinner } from '../components/ui';
 import { useDesk } from '../state/layout';
@@ -234,6 +235,7 @@ const GROUPS = [
   { id: 'workflows', label: 'Workflows' },
   { id: 'chat', label: 'Chat' },
   { id: 'pictures', label: 'Pictures' },
+  { id: 'modules', label: 'Modules' },
   { id: 'system', label: 'System' },
 ] as const;
 
@@ -1159,6 +1161,8 @@ export function SettingsScreen() {
             <ImportSection />
           </>
         )}
+
+        {group === 'modules' && <ModulesSettings />}
 
         {group === 'system' && (
           <>

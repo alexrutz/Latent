@@ -1,4 +1,9 @@
 import type {
+  ApiKeyInfo,
+  ApiScope,
+  CreatedApiKey,
+  ModuleLogLine,
+  ModulesResponse,
   DuplicateScanRequest,
   DuplicateScanStatus,
   RemoveCopiesResult,
@@ -711,6 +716,46 @@ export const api = {
   /* ---------------------------------------------------------------- */
 
   browseRoots: () => request<{ roots: BrowseRoot[] }>('/api/browse/roots'),
+
+  modules: () => request<ModulesResponse>('/api/modules'),
+  reloadModules: () => request<ModulesResponse>('/api/modules/reload', { method: 'POST' }),
+  addModuleFolder: (path: string) =>
+    request<ModulesResponse>('/api/modules/folders', {
+      method: 'POST',
+      body: JSON.stringify({ path }),
+    }),
+  removeModuleFolder: (path: string) =>
+    request<ModulesResponse>('/api/modules/folders', {
+      method: 'DELETE',
+      body: JSON.stringify({ path }),
+    }),
+  setModuleEnabled: (id: string, enabled: boolean) =>
+    request<ModulesResponse>(`/api/modules/${encodeURIComponent(id)}/enabled`, {
+      method: 'PUT',
+      body: JSON.stringify({ enabled }),
+    }),
+  moduleLog: (id: string) =>
+    request<{ lines: ModuleLogLine[] }>(`/api/modules/${encodeURIComponent(id)}/log`),
+  writeModuleLog: (id: string, lines: Omit<ModuleLogLine, 'at'>[]) =>
+    request<void>(`/api/modules/${encodeURIComponent(id)}/log`, {
+      method: 'POST',
+      body: JSON.stringify({ lines }),
+    }),
+  apiKeys: () => request<{ keys: ApiKeyInfo[] }>('/api/keys'),
+  createApiKey: (name: string, scopes: ApiScope[]) =>
+    request<CreatedApiKey>('/api/keys', { method: 'POST', body: JSON.stringify({ name, scopes }) }),
+  deleteApiKey: (id: string) =>
+    request<void>(`/api/keys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /**
+   * `/api/v1`, on behalf of a module: what it may do is what its manifest
+   * asked for, checked by the server against the module named here.
+   */
+  moduleCall: <T>(moduleId: string, method: string, path: string, body?: unknown) =>
+    request<T>(`/api/v1${path}`, {
+      method,
+      headers: { 'x-latent-module': moduleId },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }),
 
   duplicates: () => request<DuplicateScanStatus>('/api/duplicates'),
   scanDuplicates: (body: DuplicateScanRequest) =>

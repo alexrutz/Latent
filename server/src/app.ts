@@ -48,6 +48,9 @@ import { registerSupervisorRoutes } from './routes/supervisor.js';
 import { registerScriptRoutes } from './routes/scripts.js';
 import { registerCutRoutes } from './routes/cut.js';
 import { registerDuplicateRoutes } from './routes/duplicates.js';
+import { registerModuleRoutes, SIGNED_V1_PATHS } from './routes/modules.js';
+import { guardV1 } from './modules/access.js';
+import { ModuleRegistry } from './modules/registry.js';
 import { registerSystemRoutes } from './routes/system.js';
 import { registerSystemPromptRoutes } from './routes/systemPrompts.js';
 import { registerTasteRoutes } from './routes/taste.js';
@@ -143,6 +146,10 @@ export async function buildApp(
    * and writing outside that would leak state between runs.
    */
   if (overrides.dataDir && !overrides.stateDir) config.stateDir = overrides.dataDir;
+  // The same for the module folder: a test's modules stay in the test's folder.
+  if (overrides.dataDir && !overrides.modulesDir) {
+    config.modulesDir = join(overrides.dataDir, 'modules');
+  }
   /*
    * …and that has to include the archive, which `loadConfig` derived from the
    * *default* data directory before the override was seen. Leaving it behind
@@ -311,10 +318,30 @@ export async function buildApp(
    * decoded path, so a request this cannot classify is guarded, not waved
    * through.
    */
+  /*
+   * Modules, from the folders Latent is pointed at: its own next to the data
+   * folder, and the ones added in Settings. `/api/v1`, which modules and API
+   * keys use, has a gate of its own: a key works there and nowhere else.
+   */
+  const modules = new ModuleRegistry({
+    builtInFolder: config.modulesDir,
+    unpackDir: join(config.dataDir, 'modules-unpacked'),
+    folders: () => store.moduleFolders(),
+    enabled: (id) => store.moduleEnabled(id),
+    log: (message) => app.log.info(message),
+  });
+  const v1Guard = guardV1(ctx, modules);
+
   app.addHook('onRequest', async (request, reply) => {
     const path = request.routeOptions.url ?? decodedPath(request.url);
     if (!path.startsWith('/api/')) return;
     if (PUBLIC_API_PATHS.has(path)) return;
+    if (path === '/api/v1' || path.startsWith('/api/v1/')) {
+      // A file's address is signed: the page that shows it carries no sign-in.
+      if (SIGNED_V1_PATHS.has(path)) return;
+      await v1Guard(request, reply);
+      return;
+    }
     await auth.guard(request, reply);
   });
 
@@ -356,6 +383,8 @@ export async function buildApp(
   registerScriptRoutes(app, ctx);
   registerCutRoutes(app, ctx);
   registerDuplicateRoutes(app, ctx);
+  registerModuleRoutes(app, ctx, modules);
+  modules.start();
 
   /**
    * Installing a new version, when the routes are wanted at all.
@@ -406,6 +435,7 @@ export async function buildApp(
   await registerWebApp(app, config);
 
   app.addHook('onClose', async () => {
+    modules.stop();
     /*
      * Before anything else: a child process outlives the parent that started it
      * unless the parent says otherwise, and a ComfyUI left holding a GPU with

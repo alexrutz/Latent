@@ -45,6 +45,20 @@ export default tseslint.config(
     languageOptions: { globals: { ...globals.node } },
   },
   {
+    /*
+     * The module kit's scripts run in a module page, a plain browser page with
+     * the bridge's `latent` on it and no build step. They are written as an AI
+     * writing a module would write them — plain scripts, `var` where they must
+     * run anywhere — and checked as that, not as this app's TypeScript.
+     */
+    files: ['modules-kit/**/*.js'],
+    languageOptions: {
+      sourceType: 'script',
+      globals: { ...globals.browser, latent: 'readonly' },
+    },
+    rules: { 'no-console': 'off', 'no-var': 'off' },
+  },
+  {
     // The mock server, build scripts and e2e tests are tools, not shipped code.
     files: ['server/src/mock/**', 'scripts/**', 'e2e/**'],
     rules: { 'no-console': 'off' },

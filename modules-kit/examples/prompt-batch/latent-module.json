@@ -1,0 +1,10 @@
+{
+  "id": "prompt-batch",
+  "name": "Prompt batch",
+  "version": "1.0.0",
+  "description": "Queue one run per line of prompts on any workflow, optionally letting the LLM write variations, and watch them come in. An example module: workflows, jobs and the LLM.",
+  "icon": "☰",
+  "apiVersion": 1,
+  "entry": "index.html",
+  "permissions": ["generate", "llm"]
+}

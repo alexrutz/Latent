@@ -3,6 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 
 import { useKeyboardOpen } from '../state/keyboard';
 import { useLiveStore } from '../state/live';
+import { useModuleTabs } from '../state/modules';
 import { usePrivacyStore } from '../state/privacy';
 import { scrollToTop } from '../state/scroll';
 import { cn } from './ui';
@@ -115,7 +116,9 @@ export function BottomTabs({ raised = false }: { raised?: boolean } = {}) {
   // Any navigation closes it, including one made from inside the menu.
   useEffect(() => setMoreOpen(false), [pathname]);
 
-  const inMore = MORE.some((tab) => pathname.startsWith(tab.to));
+  // Latent's own, then the modules loaded from your module folders.
+  const moreTabs = [...MORE, ...useModuleTabs()];
+  const inMore = moreTabs.some((tab) => pathname.startsWith(tab.to));
 
   /*
    * Out of the way while the keyboard is up.
@@ -157,7 +160,7 @@ export function BottomTabs({ raised = false }: { raised?: boolean } = {}) {
             data-testid="more-menu"
             className="animate-rise absolute right-2 bottom-full z-20 mb-2 w-44 overflow-hidden rounded-xl border border-line bg-surface shadow-lg"
           >
-            {MORE.map((tab) => (
+            {moreTabs.map((tab) => (
               <li key={tab.to}>
                 <button
                   type="button"

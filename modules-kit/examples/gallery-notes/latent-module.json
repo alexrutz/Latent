@@ -1,0 +1,14 @@
+{
+  "id": "gallery-notes",
+  "name": "Gallery notes",
+  "version": "1.0.0",
+  "description": "Write a note on any run in the gallery, and find them again. An example module: gallery reading, storage and a viewer action.",
+  "icon": "✎",
+  "apiVersion": 1,
+  "entry": "index.html",
+  "permissions": ["gallery:read"],
+  "contributes": {
+    "more": true,
+    "viewerActions": [{ "id": "note", "label": "Note", "kinds": ["image", "video"] }]
+  }
+}

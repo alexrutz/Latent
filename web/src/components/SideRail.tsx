@@ -1,6 +1,7 @@
 import { NavLink, useLocation } from 'react-router-dom';
 
 import { useLiveStore } from '../state/live';
+import { useModuleTabs } from '../state/modules';
 import { usePrivacyStore } from '../state/privacy';
 import { scrollToTop } from '../state/scroll';
 import { ChatMark, MORE, TABS, type Tab } from './BottomTabs';
@@ -27,6 +28,7 @@ import { cn } from './ui';
 export function SideRail({ raised = false }: { raised?: boolean } = {}) {
   const queueRemaining = useLiveStore((state) => state.live.queueRemaining);
   const pathname = useLocation().pathname;
+  const moreTabs = [...MORE, ...useModuleTabs()];
 
   return (
     /*
@@ -88,7 +90,7 @@ export function SideRail({ raised = false }: { raised?: boolean } = {}) {
         <li aria-hidden className="mx-2 my-1.5 border-t border-line desk:hidden" />
         <GroupName>Set up once</GroupName>
 
-        {MORE.map((tab) => (
+        {moreTabs.map((tab) => (
           <RailItem key={tab.to} tab={tab} pathname={pathname} badge={0} quiet />
         ))}
       </ul>

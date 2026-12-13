@@ -26,6 +26,7 @@ import { RatingStars } from './RatingStars';
 import { Button, cn, ErrorNote, Sheet, Spinner } from './ui';
 import { usePendingStore } from '../state/pending';
 import { useDesk } from '../state/layout';
+import { useModuleViewerActions } from '../state/modules';
 
 /* ------------------------------------------------------------------ */
 /* Viewer with the actions that make a result reusable                 */
@@ -117,6 +118,10 @@ export function ViewerWithActions({
     : null;
   const favoriteQuery = useFavorite(favoriteId);
   const existingFavorite = favoriteId ? (favoriteQuery.data ?? null) : null;
+  // Buttons your modules add for this kind of file.
+  const moduleActions = useModuleViewerActions(
+    current?.image ? mediaKindOf(current.image.filename) : null,
+  );
 
   // Every hook above runs unconditionally; only then is it safe to bail. The
   // caller only renders this once it has found the entry, so a miss means the
@@ -437,6 +442,24 @@ export function ViewerWithActions({
               // Shaped like the cells it shares a row with: glyph, then a word.
               className="h-auto w-full flex-col justify-center gap-0.5 rounded-lg px-1 py-1 shadow-md shadow-black/40"
             />
+            {/* What your modules offer for this kind of file. */}
+            {image &&
+              moduleActions.map((action) => (
+                <ViewerAction
+                  key={`${action.moduleId}-${action.id}`}
+                  glyph={action.icon}
+                  label={action.label}
+                  onClick={() => {
+                    onClose();
+                    const query = new URLSearchParams({
+                      action: action.id,
+                      run: record.id,
+                      file: String(image.id ?? image.filename),
+                    });
+                    navigate(`/m/${action.moduleId}?${query.toString()}`);
+                  }}
+                />
+              ))}
             {/* Two taps, because it cannot be undone. */}
             <ViewerAction
               glyph="⌫"

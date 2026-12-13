@@ -42,6 +42,13 @@ export interface Config {
   stateDir: string;
   /** Where rated images are copied so they outlive the ComfyUI that made them. */
   archiveDir: string;
+  /**
+   * Latent's own module folder, always loaded besides any you add. Next to
+   * the project by default, like the data, so a clean reinstall keeps it.
+   */
+  modulesDir: string;
+  /** The guide, SDK and examples for writing modules, shipped with Latent. */
+  kitDir: string;
   /** Directory of the built web app, served as the SPA. */
   webDir: string;
   /**
@@ -94,6 +101,8 @@ export function loadConfig(): Config {
     dbPath: resolve(dataDir, 'latent.db'),
     stateDir: resolve(projectRoot, env('LATENT_STATE_DIR', '..')),
     archiveDir: resolve(dataDir, 'archive'),
+    modulesDir: resolve(projectRoot, env('LATENT_MODULES_DIR', '../latent-modules')),
+    kitDir: resolve(projectRoot, 'modules-kit'),
     webDir: resolve(projectRoot, 'web/dist'),
     terminalEnabled: flag('LATENT_TERMINAL'),
     updateEnabled: flag('LATENT_UPDATE', true),

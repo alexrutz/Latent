@@ -15,6 +15,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
 import type {
+  CreatedApiKey,
+  ModuleInfo,
+  ModulesResponse,
   DuplicateScanStatus,
   RemoveCopiesResult,
   AppInfo,
@@ -3183,6 +3186,277 @@ describe('browsing an output folder', () => {
  * finds the pair and says which runs show each; removing one copy keeps both
  * runs, showing the copy that stayed.
  */
+/*
+ * Modules: folders with a manifest and a page, loaded from Latent's own
+ * module folder and from zips; their sealed pages served from signed
+ * addresses; `/api/v1` for them and for keys, each limited to what it may do.
+ */
+describe('modules', () => {
+  const page =
+    '<!doctype html><title>Hello</title><script src="/modules/sdk/latent-sdk.js"></script><p>hello</p>';
+  const writeModule = (folder: string, manifest: object, files: Record<string, string> = {}) => {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'latent-module.json'), JSON.stringify(manifest));
+    writeFileSync(join(folder, 'index.html'), page);
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(folder, name), text);
+  };
+  /** A zip with stored (uncompressed) entries: enough for the reader. */
+  const makeZip = (entries: Record<string, string>): Buffer => {
+    const locals: Buffer[] = [];
+    const centrals: Buffer[] = [];
+    let offset = 0;
+    for (const [name, text] of Object.entries(entries)) {
+      const data = Buffer.from(text);
+      const nameBytes = Buffer.from(name);
+      const local = Buffer.alloc(30);
+      local.writeUInt32LE(0x04034b50, 0);
+      local.writeUInt32LE(data.length, 18);
+      local.writeUInt32LE(data.length, 22);
+      local.writeUInt16LE(nameBytes.length, 26);
+      locals.push(local, nameBytes, data);
+      const central = Buffer.alloc(46);
+      central.writeUInt32LE(0x02014b50, 0);
+      central.writeUInt32LE(data.length, 20);
+      central.writeUInt32LE(data.length, 24);
+      central.writeUInt16LE(nameBytes.length, 28);
+      central.writeUInt32LE(offset, 42);
+      centrals.push(central, nameBytes);
+      offset += 30 + nameBytes.length + data.length;
+    }
+    const directory = Buffer.concat(centrals);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(Object.keys(entries).length, 8);
+    end.writeUInt16LE(Object.keys(entries).length, 10);
+    end.writeUInt32LE(directory.length, 12);
+    end.writeUInt32LE(offset, 16);
+    return Buffer.concat([...locals, directory, end]);
+  };
+  const byId = (response: ModulesResponse, id: string) =>
+    response.modules.find((module) => module.id === id) as ModuleInfo;
+
+  it('loads modules from folders and zips, and says why one does not load', async () => {
+    const builtIn = join(dataDir, 'modules');
+    writeModule(join(builtIn, 'hello'), {
+      id: 'hello',
+      name: 'Hello',
+      version: '1.0.0',
+      apiVersion: 1,
+      permissions: ['gallery:read'],
+    });
+    writeModule(join(builtIn, 'broken'), { id: 'Broken!', name: 'Broken' });
+    const elsewhere = mkdtempSync(join(tmpdir(), 'latent-modules-'));
+    writeFileSync(
+      join(elsewhere, 'zipped.zip'),
+      makeZip({
+        'zipped/latent-module.json': JSON.stringify({
+          id: 'zipped',
+          name: 'Zipped',
+          version: '0.1.0',
+          apiVersion: 1,
+        }),
+        'zipped/index.html': page,
+      }),
+    );
+
+    // Only whole paths to folders that exist.
+    const relative = await api('/api/modules/folders', {
+      method: 'POST',
+      body: JSON.stringify({ path: 'some/where' }),
+    });
+    expect(relative.status).toBe(400);
+    const added = await json<ModulesResponse>(
+      api('/api/modules/folders', { method: 'POST', body: JSON.stringify({ path: elsewhere }) }),
+    );
+    expect(added.folders.map((folder) => folder.builtIn)).toEqual([true, false]);
+
+    const hello = byId(added, 'hello');
+    expect(hello).toMatchObject({ ok: true, enabled: true, sourceKind: 'folder' });
+    expect(hello.url).toMatch(/^\/modules\/hello\/[\w-]+\/index.html$/);
+    const zipped = byId(added, 'zipped');
+    expect(zipped).toMatchObject({ ok: true, sourceKind: 'zip' });
+    const broken = byId(added, 'Broken!');
+    expect(broken.ok).toBe(false);
+    expect(broken.problems.map((problem) => problem.message).join(' ')).toMatch(/"id" has to be/);
+
+    // The page, to a request without a sign-in: the signed address is the key.
+    const served = await fetch(`${baseUrl}${hello.url}`);
+    expect(served.status).toBe(200);
+    expect(served.headers.get('content-security-policy')).toMatch(/connect-src 'self'/);
+    expect(await served.text()).toContain('hello');
+    expect((await fetch(`${baseUrl}/modules/hello/forged/index.html`)).status).toBe(403);
+    const signature = hello.url!.split('/')[3];
+    expect((await fetch(`${baseUrl}/modules/hello/${signature}/..%2F..%2Ftest.db`)).status).toBe(
+      404,
+    );
+    expect((await fetch(`${baseUrl}/modules/sdk/latent-sdk.js`)).status).toBe(200);
+
+    // Switched off: no page, and nothing may be done in its name.
+    await api('/api/modules/hello/enabled', {
+      method: 'PUT',
+      body: JSON.stringify({ enabled: false }),
+    });
+    expect((await fetch(`${baseUrl}${hello.url}`)).status).toBe(404);
+    expect((await api('/api/v1/gallery', { headers: { 'x-latent-module': 'hello' } })).status).toBe(
+      403,
+    );
+    await api('/api/modules/hello/enabled', {
+      method: 'PUT',
+      body: JSON.stringify({ enabled: true }),
+    });
+    rmSync(elsewhere, { recursive: true, force: true });
+  });
+
+  it('lets a module do what its manifest asks for, and keep its own values', async () => {
+    const asHello = { 'x-latent-module': 'hello' };
+    expect((await api('/api/v1/gallery', { headers: asHello })).status).toBe(200);
+    const refused = await api('/api/v1/llm', {
+      method: 'POST',
+      headers: asHello,
+      body: JSON.stringify({ prompt: 'hi' }),
+    });
+    expect(refused.status).toBe(403);
+    expect((await json<{ error: string }>(refused)).error).toMatch(/add "llm" to "permissions"/);
+
+    await api('/api/v1/storage/tags', {
+      method: 'PUT',
+      headers: asHello,
+      body: JSON.stringify({ value: { cat: 3 } }),
+    });
+    expect(await json(api('/api/v1/storage/tags', { headers: asHello }))).toEqual({
+      key: 'tags',
+      value: { cat: 3 },
+      found: true,
+    });
+    expect(await json(api('/api/v1/storage', { headers: asHello }))).toEqual({ keys: ['tags'] });
+    // Another module's shelf is its own.
+    expect(
+      await json(api('/api/v1/storage/tags', { headers: { 'x-latent-module': 'zipped' } })),
+    ).toMatchObject({ found: false });
+  });
+
+  it('gives a key only what it was made for, and only on /api/v1', async () => {
+    const created = await json<CreatedApiKey>(
+      api('/api/keys', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'OpenClaw', scopes: ['modules', 'gallery:read'] }),
+      }),
+    );
+    expect(created.key).toMatch(/^lat_/);
+    const asKey = { authorization: `Bearer ${created.key}` };
+
+    const me = await json<{ via: string; scopes: string[] }>(
+      fetch(`${baseUrl}/api/v1`, { headers: asKey }),
+    );
+    expect(me).toMatchObject({ via: 'key', scopes: ['modules', 'gallery:read'] });
+    expect((await fetch(`${baseUrl}/api/v1/workflows`, { headers: asKey })).status).toBe(403);
+    // Anywhere but /api/v1, a key is nobody.
+    expect((await fetch(`${baseUrl}/api/settings`, { headers: asKey })).status).toBe(401);
+    expect((await fetch(`${baseUrl}/api/supervisor/services`, { headers: asKey })).status).toBe(
+      401,
+    );
+
+    const listed = await json<ModulesResponse>(
+      fetch(`${baseUrl}/api/v1/modules`, { headers: asKey }),
+    );
+    expect(listed.modules.some((module) => module.id === 'hello')).toBe(true);
+
+    // The checker, for a module being written: inside the module folders only.
+    const draft = join(dataDir, 'modules', 'draft');
+    writeModule(
+      draft,
+      { id: 'draft', name: 'Draft', version: '1', apiVersion: 99 },
+      {
+        'app.js': 'fetch("/api/gallery")',
+      },
+    );
+    const checked = await json<ModuleInfo>(
+      fetch(`${baseUrl}/api/v1/modules/check`, {
+        method: 'POST',
+        headers: { ...asKey, 'content-type': 'application/json' },
+        body: JSON.stringify({ path: draft }),
+      }),
+    );
+    expect(checked.ok).toBe(false);
+    expect(checked.problems.map((problem) => problem.message).join(' ')).toMatch(
+      /only knows module contract 1/,
+    );
+    const outside = await fetch(`${baseUrl}/api/v1/modules/check`, {
+      method: 'POST',
+      headers: { ...asKey, 'content-type': 'application/json' },
+      body: JSON.stringify({ path: tmpdir() }),
+    });
+    expect(outside.status).toBe(400);
+
+    // What a page wrote, read back by the developer's AI.
+    await api('/api/modules/hello/log', {
+      method: 'POST',
+      body: JSON.stringify({ lines: [{ level: 'error', text: 'TypeError: x is undefined' }] }),
+    });
+    const log = await json<{ lines: { level: string; text: string }[] }>(
+      fetch(`${baseUrl}/api/v1/modules/hello/log`, { headers: asKey }),
+    );
+    expect(log.lines.at(-1)).toMatchObject({ level: 'error', text: 'TypeError: x is undefined' });
+
+    // A key keeps a module's values only when it names the module.
+    expect((await fetch(`${baseUrl}/api/v1/storage`, { headers: asKey })).status).toBe(400);
+    expect(await json(fetch(`${baseUrl}/api/v1/storage?module=hello`, { headers: asKey }))).toEqual(
+      { keys: ['tags'] },
+    );
+
+    await api(`/api/keys/${created.id}`, { method: 'DELETE' });
+    expect((await fetch(`${baseUrl}/api/v1`, { headers: asKey })).status).toBe(401);
+  });
+
+  it('queues a job by friendly input names and serves its file from a signed address', async () => {
+    const { id } = await json<WorkflowDetail>(
+      api('/api/workflows', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Module workflow', graph: sd15Txt2Img }),
+      }),
+    );
+    const listed = await json<{ workflows: { id: string; inputs: { name: string }[] }[] }>(
+      api('/api/v1/workflows'),
+    );
+    const mine = listed.workflows.find((workflow) => workflow.id === id)!;
+    expect(mine.inputs.map((input) => input.name)).toEqual(
+      expect.arrayContaining(['prompt', 'seed', 'steps']),
+    );
+
+    const typo = await api('/api/v1/jobs', {
+      method: 'POST',
+      body: JSON.stringify({ workflow: 'Module workflow', inputs: { promt: 'x' } }),
+    });
+    expect((await json<{ error: string }>(typo)).error).toMatch(/no input called "promt"/);
+
+    const queued = await json<{ jobs: string[] }>(
+      api('/api/v1/jobs', {
+        method: 'POST',
+        body: JSON.stringify({
+          workflow: 'Module workflow',
+          inputs: { prompt: 'a module made this', steps: 4 },
+        }),
+      }),
+    );
+    expect(queued.jobs).toHaveLength(1);
+    const done = await waitFor(async () => {
+      const job = await json<{ status: string; title: string; files: { url: string }[] }>(
+        api(`/api/v1/jobs/${queued.jobs[0]}`),
+      );
+      return job.status === 'completed' ? job : null;
+    }, 20_000);
+    expect(done.title).toBe('a module made this');
+
+    // Signed: no sign-in needed, and a changed address is refused.
+    const file = await fetch(`${baseUrl}${done.files[0]!.url}`);
+    expect(file.status).toBe(200);
+    expect(file.headers.get('content-type')).toBe('image/png');
+    expect((await fetch(`${baseUrl}${done.files[0]!.url.replace('sig=', 'sig=x')}`)).status).toBe(
+      403,
+    );
+  }, 40_000);
+});
+
 describe('duplicate media', () => {
   it('finds two identical renders and removes one, keeping both runs', async () => {
     const { id: workflowId } = await json<WorkflowDetail>(

@@ -1,3 +1,5 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+
 import Database from 'better-sqlite3';
 
 import type {
@@ -52,6 +54,11 @@ import type {
 } from '@latent/shared';
 import type { ApiWorkflow, RandomPromptConfig, Script, ScriptSummary } from '@latent/shared';
 import {
+  API_KEY_PREFIX,
+  isApiScope,
+  type ApiKeyInfo,
+  type ApiScope,
+  type CreatedApiKey,
   DEFAULT_RANDOM_PROMPT_CONFIG,
   DEFAULT_WANDER_DRAW,
   currentValues,
@@ -1365,6 +1372,42 @@ MIGRATIONS.push(`
 ALTER TABLE workflows ADD COLUMN source_json TEXT;
 `);
 
+/**
+ * Modules, and the keys outside programs use.
+ *
+ * A key is stored as a hash: it is shown once when made and never again.
+ * Module folders are the ones added in Settings (Latent's own one is not a
+ * row: it is always there). A module's on/off switch outlives the module
+ * being taken away and put back; its storage is its own little key-value
+ * shelf, kept when the module is switched off.
+ */
+MIGRATIONS.push(`
+CREATE TABLE IF NOT EXISTS api_keys (
+  id           TEXT PRIMARY KEY,
+  name         TEXT NOT NULL,
+  hash         TEXT NOT NULL UNIQUE,
+  prefix       TEXT NOT NULL,
+  scopes       TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  last_used_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS module_folders (
+  path     TEXT PRIMARY KEY,
+  added_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS module_state (
+  id      TEXT PRIMARY KEY,
+  enabled INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS module_storage (
+  module_id  TEXT NOT NULL,
+  key        TEXT NOT NULL,
+  value      TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (module_id, key)
+);
+`);
+
 export class Store {
   private readonly db: Database.Database;
 
@@ -2176,6 +2219,133 @@ export class Store {
    * both, the old guess — kept because a live preview arriving over the socket
    * has no row yet.
    */
+  /* ---------------------------------------------------------------- */
+  /* API keys                                                          */
+  /* ---------------------------------------------------------------- */
+
+  createApiKey(name: string, scopes: ApiScope[]): CreatedApiKey {
+    const id = randomUUID();
+    const key = `${API_KEY_PREFIX}${randomBytes(24).toString('base64url')}`;
+    const createdAt = Date.now();
+    const prefix = key.slice(0, API_KEY_PREFIX.length + 6);
+    this.db
+      .prepare(
+        `INSERT INTO api_keys (id, name, hash, prefix, scopes, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(id, name, hashKey(key), prefix, JSON.stringify(scopes), createdAt);
+    return { id, name, scopes, createdAt, lastUsedAt: null, prefix, key };
+  }
+
+  listApiKeys(): ApiKeyInfo[] {
+    return this.db
+      .prepare<[], ApiKeyRow>('SELECT * FROM api_keys ORDER BY created_at DESC')
+      .all()
+      .map(toApiKeyInfo);
+  }
+
+  deleteApiKey(id: string): boolean {
+    return this.db.prepare('DELETE FROM api_keys WHERE id = ?').run(id).changes > 0;
+  }
+
+  /** The key a request presented, if it is one, noting that it was used. */
+  useApiKey(key: string): ApiKeyInfo | null {
+    if (!key.startsWith(API_KEY_PREFIX)) return null;
+    const row = this.db
+      .prepare<[string], ApiKeyRow>('SELECT * FROM api_keys WHERE hash = ?')
+      .get(hashKey(key));
+    if (!row) return null;
+    const now = Date.now();
+    // Not on every request: a script polling a job would write once a second.
+    if (!row.last_used_at || now - row.last_used_at > 60_000) {
+      this.db.prepare('UPDATE api_keys SET last_used_at = ? WHERE id = ?').run(now, row.id);
+      row.last_used_at = now;
+    }
+    return toApiKeyInfo(row);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Modules                                                           */
+  /* ---------------------------------------------------------------- */
+
+  moduleFolders(): string[] {
+    return this.db
+      .prepare<[], { path: string }>('SELECT path FROM module_folders ORDER BY added_at')
+      .all()
+      .map((row) => row.path);
+  }
+
+  addModuleFolder(path: string): void {
+    this.db
+      .prepare('INSERT OR IGNORE INTO module_folders (path, added_at) VALUES (?, ?)')
+      .run(path, Date.now());
+  }
+
+  removeModuleFolder(path: string): boolean {
+    return this.db.prepare('DELETE FROM module_folders WHERE path = ?').run(path).changes > 0;
+  }
+
+  /** On unless switched off: a module dropped into a folder is meant to be used. */
+  moduleEnabled(id: string): boolean {
+    const row = this.db
+      .prepare<[string], { enabled: number }>('SELECT enabled FROM module_state WHERE id = ?')
+      .get(id);
+    return row ? row.enabled === 1 : true;
+  }
+
+  setModuleEnabled(id: string, enabled: boolean): void {
+    this.db
+      .prepare(
+        `INSERT INTO module_state (id, enabled) VALUES (?, ?)
+         ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled`,
+      )
+      .run(id, enabled ? 1 : 0);
+  }
+
+  moduleStorageKeys(moduleId: string): string[] {
+    return this.db
+      .prepare<[string], { key: string }>(
+        'SELECT key FROM module_storage WHERE module_id = ? ORDER BY key',
+      )
+      .all(moduleId)
+      .map((row) => row.key);
+  }
+
+  moduleStorageGet(moduleId: string, key: string): unknown {
+    const row = this.db
+      .prepare<[string, string], { value: string }>(
+        'SELECT value FROM module_storage WHERE module_id = ? AND key = ?',
+      )
+      .get(moduleId, key);
+    return row ? parseJson<unknown>(row.value, null) : undefined;
+  }
+
+  /** How many bytes a module keeps, all keys together. */
+  moduleStorageBytes(moduleId: string): number {
+    const row = this.db
+      .prepare<[string], { total: number | null }>(
+        'SELECT SUM(LENGTH(key) + LENGTH(value)) AS total FROM module_storage WHERE module_id = ?',
+      )
+      .get(moduleId);
+    return row?.total ?? 0;
+  }
+
+  moduleStorageSet(moduleId: string, key: string, value: unknown): void {
+    this.db
+      .prepare(
+        `INSERT INTO module_storage (module_id, key, value, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(module_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      )
+      .run(moduleId, key, JSON.stringify(value), Date.now());
+  }
+
+  moduleStorageDelete(moduleId: string, key: string): boolean {
+    return (
+      this.db
+        .prepare('DELETE FROM module_storage WHERE module_id = ? AND key = ?')
+        .run(moduleId, key).changes > 0
+    );
+  }
+
   /**
    * The gallery runs that show one ComfyUI file, by its folder, subfolder and
    * name. A subfolder is compared with `/` either way: ComfyUI on Windows
@@ -4283,5 +4453,30 @@ function toStudyShot(row: StudyShotRow): StudyShot {
     generationId: row.generation_id,
     rating: row.rating === null ? null : (row.rating as StudyRating),
     ratedAt: row.rated_at,
+  };
+}
+
+interface ApiKeyRow {
+  id: string;
+  name: string;
+  hash: string;
+  prefix: string;
+  scopes: string;
+  created_at: number;
+  last_used_at: number | null;
+}
+
+function hashKey(key: string): string {
+  return createHash('sha256').update(key).digest('hex');
+}
+
+function toApiKeyInfo(row: ApiKeyRow): ApiKeyInfo {
+  return {
+    id: row.id,
+    name: row.name,
+    scopes: parseJson<unknown[]>(row.scopes, []).filter(isApiScope),
+    createdAt: row.created_at,
+    lastUsedAt: row.last_used_at,
+    prefix: row.prefix,
   };
 }

@@ -22,6 +22,7 @@ import { ModelsScreen } from './screens/ModelsScreen';
 import { MonitorScreen } from './screens/MonitorScreen';
 import { CutScreen } from './screens/CutScreen';
 import { DuplicatesScreen } from './screens/DuplicatesScreen';
+import { ModuleScreen } from './screens/ModuleScreen';
 import { StudyScreen } from './screens/StudyScreen';
 import { QueueScreen } from './screens/QueueScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
@@ -173,6 +174,7 @@ export function App() {
             <Route path="/study" element={<StudyScreen />} />
             <Route path="/cut" element={<CutScreen />} />
             <Route path="/duplicates" element={<DuplicatesScreen />} />
+            <Route path="/m/:id" element={<ModuleScreen />} />
             <Route path="/queue" element={<QueueScreen />} />
             <Route path="/supervisor" element={<SupervisorScreen />} />
             <Route path="/settings" element={<SettingsScreen />} />
