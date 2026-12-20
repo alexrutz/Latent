@@ -4,6 +4,7 @@ import { ComfyWidgets } from "../../scripts/widgets.js";
 import { keepOutOfWorkflow, repairNullsOnConfigure, showWidget } from "./workflowWidgets.js";
 import { anyImageLinked, fitImageInputs, growsImages, imageNumber } from "./imageInputs.js";
 import { repairAppModeIds } from "./appModeIds.js";
+import { DIRECTOR_NODE, FETCH_MODELS, fitDirector } from "./mediaDirector.js";
 
 // Nodes that return {"ui": {"text": [...]}} get a read-only textarea widget so
 // the generated text is visible in the graph without opening the console.
@@ -226,9 +227,12 @@ const CONNECT_NODE = "LlamaServerConnect";
 // The all-in-one node carries its own address and credentials, and only
 // borrows a connect node's when one is wired to its `server` input.
 const ALL_IN_ONE_NODE = "LlamaServerLLM";
+// Nodes that carry their own address, like the all-in-one.
+const OWN_ADDRESS_NODES = new Set([ALL_IN_ONE_NODE, DIRECTOR_NODE]);
 const MODEL_PICKER_NODES = new Set([
 	CONNECT_NODE,
 	ALL_IN_ONE_NODE,
+	DIRECTOR_NODE,
 	"LlamaServerChat",
 	"LlamaServerVisionChat",
 	"LlamaServerComplete",
@@ -247,7 +251,7 @@ function findConnectNode(node) {
 		return node;
 	}
 	const slot = node.inputs?.findIndex((input) => input.name === "server");
-	if (node.type === ALL_IN_ONE_NODE && (slot === undefined || slot < 0 || node.inputs[slot].link == null)) {
+	if (OWN_ADDRESS_NODES.has(node.type) && (slot === undefined || slot < 0 || node.inputs[slot].link == null)) {
 		return node;
 	}
 	if (slot === undefined || slot < 0) {
@@ -330,7 +334,7 @@ function addModelPicker(nodeType) {
 		keepOutOfWorkflow(
 			this.addWidget(
 				"button",
-				"⟳ fetch models",
+				FETCH_MODELS,
 				null,
 				(_value, _widget, node, _pos, event) => showModelMenu(node ?? this, event),
 			),
@@ -780,5 +784,35 @@ app.registerExtension({
 		if (fixed > 0) {
 			console.info(`[comfyllama] pointed ${fixed} App Mode input(s) at this workflow's own id`);
 		}
+	},
+});
+
+app.registerExtension({
+	name: "comfyllama.mediaDirector",
+	async beforeRegisterNodeDef(nodeType, nodeData) {
+		if (nodeData.name !== DIRECTOR_NODE) {
+			return;
+		}
+		// The LLM's settings, shown only while the LLM is on. See mediaDirector.js.
+		const onNodeCreated = nodeType.prototype.onNodeCreated;
+		nodeType.prototype.onNodeCreated = function () {
+			onNodeCreated?.apply(this, arguments);
+			const toggle = widgetByName(this, "use_llm");
+			if (toggle) {
+				const original = toggle.callback;
+				toggle.callback = (...args) => {
+					const result = original?.apply(toggle, args);
+					fitDirector(this, showWidget);
+					return result;
+				};
+			}
+			fitDirector(this, showWidget);
+		};
+		const onConfigure = nodeType.prototype.onConfigure;
+		nodeType.prototype.onConfigure = function () {
+			const result = onConfigure?.apply(this, arguments);
+			fitDirector(this, showWidget);
+			return result;
+		};
 	},
 });

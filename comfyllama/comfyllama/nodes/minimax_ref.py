@@ -94,6 +94,14 @@ class MiniMaxH3ReferencesFlat:
             optional[f"audio_{index}_on"] = _switch("audio", index)
             optional[f"audio_{index}_tag"] = _tag("audio", index)
 
+        # A socket, so adding it moves no saved widget value.
+        optional["references"] = ("LLAMA_REFERENCES", {
+            "tooltip": "Every reference on one wire, from the Media Director or "
+                       "the Reference Picker's 'references' output. Each lands "
+                       "in its own slot number; a slot with its own wire keeps "
+                       "that wire. The slot switches and tags still apply.",
+        })
+
         return {
             "required": {
                 "clip": ("CLIP",),
@@ -163,7 +171,32 @@ class MiniMaxH3ReferencesFlat:
         return [name for name in self._wanted(kwargs) if kwargs.get(name) is None]
 
     @staticmethod
-    def _slots(kwargs: Dict[str, Any]) -> List[Slot]:
+    def _from_bundle(kwargs: Dict[str, Any]) -> Dict[str, Any]:
+        """The bundle's references as this node's own inputs.
+
+        Each goes to the slot it came from, which the bundle records; an
+        older bundle without that number fills the slots of its kind in
+        order. A slot that has its own wire keeps it.
+        """
+        filled: Dict[str, Any] = {}
+        counts = {"image": 0, "video": 0, "audio": 0}
+        for reference in kwargs.get("references") or []:
+            kind = reference.get("kind")
+            if kind not in counts or reference.get("value") is None:
+                continue
+            counts[kind] += 1
+            index = int(reference.get("slot") or counts[kind])
+            name = f"{kind}_{index}"
+            if kwargs.get(name) is not None:
+                continue
+            filled[name] = reference["value"]
+            if kind == "video" and reference.get("audio") is not None:
+                filled[f"video_{index}_audio"] = reference["audio"]
+        return filled
+
+    @classmethod
+    def _slots(cls, kwargs: Dict[str, Any]) -> List[Slot]:
+        kwargs = {**kwargs, **cls._from_bundle(kwargs)}
         slots: List[Slot] = []
         for index in range(1, MAX_IMAGES + 1):
             slots.append(Slot(

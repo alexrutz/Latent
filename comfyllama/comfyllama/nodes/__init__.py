@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .browser import LoadImageFromFolder
+from .director import MediaDirector
 from .generation import (LlamaCppChat, LlamaCppComplete, LlamaCppGrammar,
                          LlamaCppSampling, LlamaCppVisionChat)
 from .latent import EmptyLatentByAspectRatio
@@ -50,6 +51,7 @@ NODE_CLASS_MAPPINGS = {
     "MiniMaxH3VideoDuration": MiniMaxH3VideoDuration,
     "MiniMaxH3StartingImage": MiniMaxH3StartingImage,
     "ComfyllamaScaleVideo": ScaleVideo,
+    "MediaDirector": MediaDirector,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -81,6 +83,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "MiniMaxH3VideoDuration": "Reference Video Duration (MiniMax H3)",
     "MiniMaxH3StartingImage": "Starting Image (MiniMax H3)",
     "ComfyllamaScaleVideo": "Scale Video (frame by frame)",
+    "MediaDirector": "Media Director (references, prompt and size)",
 }
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"]

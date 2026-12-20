@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   applyBypass,
   applyPresetChat,
+  fitMediaDirector,
   fitReferenceSlots,
   batchLength,
   bypassFieldId,
@@ -463,7 +464,12 @@ function GenerateForm({
     () =>
       // The reference picker's empty slots past the next one are left off too,
       // and come back as the slots before them are filled.
-      detail ? fitReferenceSlots(applyPresetChat(detail.schema, values), values) : null,
+      detail
+        ? fitMediaDirector(
+            fitReferenceSlots(applyPresetChat(detail.schema, values), values),
+            values,
+          )
+        : null,
     [detail, values],
   );
 

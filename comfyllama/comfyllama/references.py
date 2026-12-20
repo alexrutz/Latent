@@ -54,6 +54,9 @@ def bundle(pictures: Sequence[Any], videos: Sequence[Any], soundtracks: Sequence
         key = {"image": "picture", "video": "video", "audio": "audio"}[slot.kind]
         entry: Dict[str, Any] = {
             "kind": slot.kind,
+            # Which slot of its kind it came from, so a node with a slot per
+            # reference can put it back in the same place.
+            "slot": slot.index,
             "label": placement.label,
             "name": _display_name(names.get(f"{key}_{slot.index}", "")),
             "value": slot.value,

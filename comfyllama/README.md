@@ -50,6 +50,7 @@ These have nothing to do with llama.cpp and work on their own.
 | --- | --- |
 | **Empty Latent (Aspect Ratio + Megapixels)** | An empty latent sized by picking a ratio and a megapixel budget instead of typing width and height, or by borrowing either from a connected picture. Handles SD1.5/SDXL, SD3/Flux and Krea 2 latents. |
 | **Load Image (Folder Browser)** | An image input with a file browser behind it: subfolders, thumbnails, a search box and sorting, over the folders the server allows. See [Browsing folders](#browsing-folders). |
+| **Media Director (references, prompt and size)** | The Reference Picker, the LLM all-in-one and the aspect-ratio latent as one node: pick references from folders, let an LLM write the prompt from your idea and them, and get the latent, width, height and length. See [The Media Director](#the-media-director). |
 | **MiniMax H3 Reference Picker** | Fifteen reference slots — nine pictures, three videos, three audio — each picked with the folder browser, each with a switch, each on its own output, for wiring into the stock MiniMax H3 node. See [Picking reference material](#picking-reference-material). |
 | **Reference Video Duration (MiniMax H3)** | How long a clip from the picker is — whole seconds for the API node's `duration`, a frame count for the native node's `length`, and the exact figures. See [How long a reference clip is](#how-long-a-reference-clip-is). |
 | **Starting Image (MiniMax H3)** | The starting frame as a node of its own: passes the picker's `picture_1` on to the starting-frame chain, and is the one node to bypass for a video with no starting frame. Wire an rgthree Relay to watch it so the AddGuide nodes follow. |
@@ -326,6 +327,44 @@ The picker records the frame rate it resampled to on the frames it hands out,
 so the seconds here agree with its `video_fps` without it being set twice; the
 node's own `fps` is only used for frames that came from somewhere else. An empty
 slot gives `duration` = `min_duration` and zeros for the rest.
+
+## The Media Director
+
+A MiniMax H3 workflow used to start with three nodes and the wires between
+them: the Reference Picker, the LLM all-in-one to write the prompt from the
+references, and the aspect-ratio latent for the size. **Media Director
+(references, prompt and size)** is the three as one node, with nine outputs
+instead of twenty-odd:
+
+| Output | What it is |
+| --- | --- |
+| `prompt` | The prompt the LLM wrote from your idea and the references, or your text as written when the LLM is off. |
+| `thinking` | The model's reasoning, when it gave any. |
+| `references` | Every switched-on slot on one wire. Wire it into the Slots node's `references` input, or a chat node of your own. |
+| `starting_image` | Picture 1, or the first frame of the first video when picture 1 is empty. Nothing when there is neither: put a Starting Image node after it. |
+| `latent`, `width`, `height`, `length`, `seconds` | The size, from an aspect ratio and megapixels or from picture 1, and the length, as set or from the first video. |
+
+So a reference-to-video graph is the Director plus **MiniMax H3 Reference to
+Video (Slots)**: `references` into `references`, `prompt` into `prompt`, and
+`width`, `height` and `length` into theirs. The Slots node puts each reference
+back in the slot it came from, so its switches and tags work as before. A
+slot that has its own wire keeps it.
+
+The editor only shows what is in use. Slots grow as you fill them, as on the
+picker, and the LLM's settings hide while `use_llm` is off. Latent's form does
+the same. Nothing is removed from the node: every value is still saved and
+sent.
+
+**The LLM is asked once per change.** Changing the megapixels reruns the node,
+but the LLM is not asked again: its answer is kept until the idea, a
+reference, the system prompt or an LLM setting changes. Change `llm_seed` for
+a new prompt from the same idea, or set it to -1 for a new prompt on every
+run. It is called `llm_seed` rather than `seed` so that Latent leaves it alone
+when it draws a new image seed.
+
+The node is built from ordinary inputs, not ComfyUI's newer dynamic ones. It
+runs on any ComfyUI, exports to API format like any other node, and older
+tools read it as they read any node.
 
 ## Reading what a model file says about itself
 

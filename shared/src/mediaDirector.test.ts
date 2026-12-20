@@ -1,0 +1,68 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { objectInfoFixture } from './fixtures/objectInfo.js';
+import { mediaDirector } from './fixtures/workflows.js';
+import { DIRECTOR_LLM_INPUTS, fitMediaDirector } from './mediaDirector.js';
+import { isLlamaServerField } from './modelServer.js';
+import { buildParamSchema } from './paramSchema.js';
+import { fitReferenceSlots } from './referenceSlots.js';
+
+const schema = buildParamSchema(mediaDirector, objectInfoFixture);
+const field = (id: string) => schema.fields.find((candidate) => candidate.id === id);
+const shown = (values = {}) =>
+  fitMediaDirector(fitReferenceSlots(schema, values), values)
+    .fields.filter((candidate) => candidate.nodeId === '1' && !candidate.hidden)
+    .map((candidate) => candidate.inputName);
+
+describe('the Media Director on the form', () => {
+  it('knows the node', () => {
+    expect(schema.missingNodeTypes).not.toContain('MediaDirector');
+  });
+
+  it('treats its idea as the prompt, since it feeds the text encoder', () => {
+    expect(field('1.prompt')?.role).toBe('prompt');
+  });
+
+  it('gives its slots the folder browser for their kind', () => {
+    expect(field('1.picture_1')?.role).toBe('folder_image');
+    expect(field('1.video_1')?.control).toBe('folderImage');
+  });
+
+  it('leaves the image seed to the sampler', () => {
+    expect(field('1.llm_seed')?.role).not.toBe('seed');
+    expect(field('3.seed')?.role).toBe('seed');
+  });
+
+  it("fills in Latent's model server, like the all-in-one", () => {
+    expect(isLlamaServerField(field('1.base_url')!)).toBe(true);
+  });
+
+  it('hides the LLM settings while the LLM is off, and only those', () => {
+    const off = shown();
+    expect(off).not.toContain('system');
+    expect(off).not.toContain('temperature');
+    expect(off).toContain('aspect_ratio');
+    expect(off).toContain('use_llm');
+    // One empty slot of each kind, as on the picker.
+    expect(off.filter((name) => /^(picture|video|audio)_\d+$/.test(name)).sort()).toEqual([
+      'audio_1',
+      'picture_1',
+      'video_1',
+    ]);
+
+    const on = shown({ '1.use_llm': true });
+    expect(on).toContain('system');
+    expect(on).toContain('temperature');
+  });
+
+  it("hides the same settings comfyllama's editor does", () => {
+    const source = readFileSync(
+      new URL('../../comfyllama/comfyllama/nodes/director.py', import.meta.url),
+      'utf8',
+    );
+    const listed = /LLM_INPUTS = \[([\s\S]*?)\]/.exec(source)![1]!;
+    expect([...listed.matchAll(/"([^"]+)"/g)].map((match) => match[1])).toEqual(
+      DIRECTOR_LLM_INPUTS,
+    );
+  });
+});

@@ -225,14 +225,15 @@ function isImageLoaderInput(classType: string, inputName: string, options: Input
  * memory, which is no way to choose a picture.
  */
 const FOLDER_IMAGE_CLASS = 'LoadImageFromFolder';
-const REFERENCE_PICKER_CLASS = 'MiniMaxH3ReferencePicker';
+/** Nodes with the picker's slots: the picker, and the Media Director built on it. */
+const REFERENCE_PICKER_CLASSES = new Set(['MiniMaxH3ReferencePicker', 'MediaDirector']);
 
 /** Which kind of file a browsed slot takes, from the name of the slot. */
 export function browseKindOf(field: {
   classType: string;
   inputName: string;
 }): 'image' | 'video' | 'audio' {
-  if (field.classType !== REFERENCE_PICKER_CLASS) return 'image';
+  if (!REFERENCE_PICKER_CLASSES.has(field.classType)) return 'image';
   if (field.inputName.startsWith('video_')) return 'video';
   if (field.inputName.startsWith('audio_')) return 'audio';
   return 'image';
@@ -240,7 +241,7 @@ export function browseKindOf(field: {
 
 function isFolderImageInput(classType: string, inputName: string): boolean {
   if (classType === FOLDER_IMAGE_CLASS) return inputName === 'image';
-  if (classType !== REFERENCE_PICKER_CLASS) return false;
+  if (!REFERENCE_PICKER_CLASSES.has(classType)) return false;
   return /^(picture|video|audio)_\d+$/.test(inputName);
 }
 
@@ -827,7 +828,11 @@ function isTitledConstant(
 }
 
 function humanise(name: string): string {
-  const spaced = name.replace(/[_-]+/g, ' ').trim();
+  // "Use LLM", not "Use llm": an acronym read as a word is a label to puzzle over.
+  const spaced = name
+    .replace(/[_-]+/g, ' ')
+    .replace(/\bllm\b/gi, 'LLM')
+    .trim();
   if (!spaced) return name;
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
