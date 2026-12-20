@@ -33,7 +33,7 @@ import hashlib
 import json
 import math
 from collections import OrderedDict
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from ..server import AUTH_MODES, LlamaServer
 from .common import thinking_input
@@ -187,6 +187,84 @@ def segment_count(kwargs: Dict[str, Any]) -> int:
     return max(1, min(MAX_SEGMENTS, count))
 
 
+#: H3 runs at 24 frames a second, on a grid of 17 from 5.
+H3_FPS = 24
+
+
+def h3_frames(frames: float) -> int:
+    """Frames snapped up to H3's grid of 17 from 5, as the workflows do it."""
+    whole = max(5, int(round(frames)))
+    return whole + (5 - whole % 17) % 17
+
+
+def take_frames(count: int, window: int) -> int:
+    """How long a take of `count` segments of `window` frames comes out.
+
+    The long-sequence workflow's own sums, copied: each segment is at least 22
+    frames, neighbouring segments share 39 of them (fewer for very short
+    ones), and the shared frames are counted once. One segment is simply its
+    own length.
+    """
+    if count <= 1:
+        return window
+    window = max(22, window)
+    extra = count - 1
+    overlap = 22 if window == 56 and extra == 3 else min(39, window - 17)
+    return window + extra * (window - overlap)
+
+
+class TakePlan(NamedTuple):
+    count: int
+    window: int  # frames per segment
+    total: int   # frames in the whole take
+
+    @property
+    def segment_seconds(self) -> float:
+        return self.window / H3_FPS
+
+    @property
+    def seconds(self) -> float:
+        return self.total / H3_FPS
+
+
+def plan_take(duration: float, max_segment_seconds: float) -> TakePlan:
+    """The fewest segments, each no longer than the maximum, for a take this long.
+
+    Then the segment length whose take comes closest to the duration. A take
+    longer than four segments of the maximum is four of the maximum, and the
+    log says so.
+    """
+    target = max(0.0, float(duration)) * H3_FPS
+    longest = h3_frames(max(1.0, float(max_segment_seconds)) * H3_FPS)
+    windows = list(range(5, longest + 1, 17))
+    for count in range(1, MAX_SEGMENTS + 1):
+        usable = [w for w in windows if count == 1 or w >= 22]
+        # Within half a grid step of the duration counts as long enough.
+        if take_frames(count, longest) + 8 < target and count < MAX_SEGMENTS:
+            continue
+        window = min(usable, key=lambda w: (abs(take_frames(count, w) - target), w))
+        plan = TakePlan(count, window, take_frames(count, window))
+        # Short only because even four of the longest segments are too few;
+        # a take a little off the duration is just H3's frame grid.
+        if count == MAX_SEGMENTS and window == longest and plan.total + 8 < target:
+            print(f"[comfyllama] Media Director: {duration:g} s is longer than "
+                  f"{MAX_SEGMENTS} segments of {max_segment_seconds:g} s; making "
+                  f"{plan.seconds:.1f} s.")
+        return plan
+    raise AssertionError("unreachable")
+
+
+def plan_from(kwargs: Dict[str, Any]) -> Optional[TakePlan]:
+    """The plan for the 'duration' setting, or None while it is 0 (off)."""
+    try:
+        duration = float(kwargs.get("duration", 0) or 0)
+    except (TypeError, ValueError):
+        duration = 0.0
+    if duration <= 0:
+        return None
+    return plan_take(duration, float(kwargs.get("max_segment_seconds", 15) or 15))
+
+
 def segment_schema(count: int) -> Dict[str, Any]:
     """The JSON the LLM is held to: exactly `count` prompts."""
     return {
@@ -199,9 +277,14 @@ def segment_schema(count: int) -> Dict[str, Any]:
     }
 
 
-def segment_question(prompt: str, count: int, notes: Dict[int, str]) -> str:
-    """The idea, the number of segments, and any segment the user described."""
+def segment_question(prompt: str, count: int, notes: Dict[int, str],
+                     plan: Optional[TakePlan] = None) -> str:
+    """The idea, the number of segments, their timing, and any segment described."""
     lines = [prompt.strip(), "", f"Write {count} segments."]
+    if plan is not None:
+        lines.append(f"The take lasts about {plan.seconds:.0f} seconds: {count} "
+                     f"segments of about {plan.segment_seconds:.0f} seconds each, "
+                     "so give each segment about that much action.")
     for index, note in sorted(notes.items()):
         if note:
             lines.append(f"Segment {index} should show: {note}")
@@ -376,6 +459,21 @@ class MediaDirector:
                                "to the LLM). Off: its prompt as written; blank "
                                "lets the workflow reuse segment 1's.",
                 }) for index in range(2, MAX_SEGMENTS + 1)},
+                # After everything above, for the same reason.
+                "duration": ("FLOAT", {
+                    "default": 0.0, "min": 0.0, "max": 600.0, "step": 0.5,
+                    "tooltip": "How long the whole video should be, in seconds. "
+                               "0 leaves it to 'segments' and the workflow's own "
+                               "duration. Set, it works out how many segments "
+                               "are needed and how long each is ('segments' and "
+                               "'segment_seconds' outputs), and the LLM writes a "
+                               "prompt for each part of the story.",
+                }),
+                "max_segment_seconds": ("FLOAT", {
+                    "default": 15.0, "min": 1.0, "max": 30.0, "step": 0.5,
+                    "tooltip": "The longest a segment may be when 'duration' "
+                               "decides. H3 is made for 2 to 15 seconds.",
+                }),
             },
             "optional": {
                 "server": ("LLAMA_SERVER", {
@@ -388,10 +486,11 @@ class MediaDirector:
     # The segment outputs last, so links saved to the ones before keep their place.
     RETURN_TYPES = ("STRING", "STRING", REFERENCES_TYPE, "IMAGE",
                     "LATENT", "INT", "INT", "INT", "FLOAT",
-                    "STRING", "STRING", "STRING", "INT")
+                    "STRING", "STRING", "STRING", "INT", "FLOAT")
     RETURN_NAMES = ("prompt", "thinking", "references", "starting_image",
                     "latent", "width", "height", "length", "seconds",
-                    "prompt_2", "prompt_3", "prompt_4", "segments")
+                    "prompt_2", "prompt_3", "prompt_4", "segments",
+                    "segment_seconds")
     FUNCTION = "direct"
     CATEGORY = CATEGORY_DIRECTOR
     DESCRIPTION = (
@@ -422,9 +521,13 @@ class MediaDirector:
         references = picked[-1]
         starting = pictures[0]
 
+        plan = plan_from(kwargs)
+        if plan is not None:
+            # The duration decides the count; the 'segments' setting stands aside.
+            kwargs = {**kwargs, "segments": plan.count}
         count = segment_count(kwargs)
         if use_llm:
-            texts, thought = self._ask(prompt, references, kwargs)
+            texts, thought = self._ask(prompt, references, kwargs, plan)
         else:
             texts = [prompt] + [str(kwargs.get(f"prompt_{index}", "") or "")
                                 for index in range(2, count + 1)]
@@ -433,16 +536,21 @@ class MediaDirector:
         texts = (list(texts) + [""] * MAX_SEGMENTS)[:MAX_SEGMENTS]
 
         latent, width, height = self._latent(starting, kwargs)
-        length = self._length(videos, kwargs)
-        seconds = length / max(0.1, float(kwargs.get("frame_rate", 24.0)))
+        if plan is not None:
+            length, seconds, each = plan.total, plan.seconds, plan.segment_seconds
+        else:
+            length = self._length(videos, kwargs)
+            seconds = length / max(0.1, float(kwargs.get("frame_rate", 24.0)))
+            each = seconds
         return (texts[0], thought, references, starting, latent, width, height,
-                length, seconds, texts[1], texts[2], texts[3], count)
+                length, seconds, texts[1], texts[2], texts[3], count, each)
 
     # ------------------------------------------------------------------
 
     @staticmethod
     def _ask(prompt: str, references: List[Dict[str, Any]],
-             kwargs: Dict[str, Any]) -> Tuple[List[str], str]:
+             kwargs: Dict[str, Any],
+             plan: Optional[TakePlan] = None) -> Tuple[List[str], str]:
         """The prompt for each segment the LLM was asked for, and its thinking."""
         from .remote import media_chat, output_grammar
 
@@ -460,6 +568,8 @@ class MediaDirector:
         if count > 1:
             settings["segments"] = count
             settings["notes"] = notes
+        if plan is not None:
+            settings["take"] = [plan.count, plan.window, plan.total]
         server = kwargs.get("server")
         if server is not None:
             settings["server"] = getattr(server, "base_url", repr(server))
@@ -487,8 +597,11 @@ class MediaDirector:
         grammar = None
         if count > 1:
             system = (system + "\n\n" + SEGMENT_RULES).strip()
-            question = segment_question(prompt, count, notes)
+            question = segment_question(prompt, count, notes, plan)
             grammar = output_grammar("json_schema", json.dumps(segment_schema(count)))
+        elif plan is not None:
+            question = (f"{prompt.strip()}\n\nThe shot lasts about "
+                        f"{plan.seconds:.0f} seconds.").strip()
         text, thought, _ = media_chat(
             connection, system, question, None,
             references=references or None,
@@ -552,4 +665,5 @@ class MediaDirector:
         return h3_length(max(seconds, 0.0)) if not math.isnan(seconds) else length
 
 
-__all__ = ["MediaDirector", "LLM_INPUTS", "SIZE_FROM", "LENGTH_FROM", "MAX_SEGMENTS"]
+__all__ = ["MediaDirector", "LLM_INPUTS", "SIZE_FROM", "LENGTH_FROM", "MAX_SEGMENTS",
+           "plan_take", "take_frames", "h3_frames"]

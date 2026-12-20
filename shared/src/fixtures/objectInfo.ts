@@ -899,6 +899,7 @@ export const objectInfoFixture: ObjectInfo = {
       'STRING',
       'STRING',
       'INT',
+      'FLOAT',
     ],
     output_name: [
       'prompt',
@@ -914,6 +915,7 @@ export const objectInfoFixture: ObjectInfo = {
       'prompt_3',
       'prompt_4',
       'segments',
+      'segment_seconds',
     ],
     input: {
       required: {
@@ -1019,6 +1021,8 @@ export const objectInfoFixture: ObjectInfo = {
         prompt_2: ['STRING', { default: '', multiline: true, dynamicPrompts: true }],
         prompt_3: ['STRING', { default: '', multiline: true, dynamicPrompts: true }],
         prompt_4: ['STRING', { default: '', multiline: true, dynamicPrompts: true }],
+        duration: ['FLOAT', { default: 0.0, min: 0.0, max: 600.0, step: 0.5 }],
+        max_segment_seconds: ['FLOAT', { default: 15.0, min: 1.0, max: 30.0, step: 0.5 }],
       },
       optional: { server: ['LLAMA_SERVER', {}] },
     },

@@ -29,13 +29,14 @@ class TestTheShape(unittest.TestCase):
             ("prompt", "thinking", "references", "starting_image", "latent",
              "width", "height", "length", "seconds",
              # Added later, so after the rest: saved links keep their places.
-             "prompt_2", "prompt_3", "prompt_4", "segments"),
+             "prompt_2", "prompt_3", "prompt_4", "segments", "segment_seconds"),
         )
 
     def test_the_segment_settings_come_after_every_older_widget(self):
         """Widget values are saved by position: new ones go on the end."""
         names = list(node_class().INPUT_TYPES()["required"])
-        self.assertEqual(names[-4:], ["segments", "prompt_2", "prompt_3", "prompt_4"])
+        self.assertEqual(names[-6:], ["segments", "prompt_2", "prompt_3", "prompt_4",
+                                      "duration", "max_segment_seconds"])
         self.assertEqual(names[names.index("password") + 1], "segments")
 
     def test_every_slot_browses_and_has_its_switch(self):
@@ -82,6 +83,29 @@ class TestTheEditor(unittest.TestCase):
                                    timeout=30)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn("ok", completed.stdout)
+
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_the_editor_plans_takes_the_same_way(self):
+        """The editor shows as many segment boxes as the node will make."""
+        import contextlib, io, json, tempfile
+        from comfyllama.nodes.director import plan_take
+
+        rows = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            for most in (5, 8, 10, 15, 20):
+                for half in range(1, 241):
+                    plan = plan_take(half / 2, most)
+                    rows.append([half / 2, most, plan.count, plan.window, plan.total])
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as table:
+            json.dump(rows, table)
+        try:
+            script = os.path.join(self.ROOT, "tests", "js", "plan_take.mjs")
+            completed = subprocess.run(["node", script, table.name], capture_output=True,
+                                       text=True, timeout=30)
+        finally:
+            os.unlink(table.name)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("ok 1200", completed.stdout)
 
     def test_the_editor_knows_the_node(self):
         web = os.path.join(self.ROOT, "web", "js")
@@ -254,6 +278,73 @@ class TestSegments(DirectorTestCase):
     def test_the_count_is_kept_within_one_to_four(self):
         self.assertEqual(self.direct(use_llm=False, segments=9)[12], 4)
         self.assertEqual(self.direct(use_llm=False, segments=0)[12], 1)
+
+
+class TestDuration(DirectorTestCase):
+    """A total length in, the segments worked out."""
+
+    def test_the_sums_match_the_long_workflows_note(self):
+        from comfyllama.nodes.director import h3_frames, take_frames
+
+        window = h3_frames(15 * 24)
+        # "Two 15-second segments give about 28.5 s, three 42 s, four 55.5 s."
+        self.assertEqual([round(take_frames(n, window) / 24, 1) for n in (2, 3, 4)],
+                         [28.5, 42.0, 55.5])
+
+    def test_the_fewest_segments_that_fit(self):
+        from comfyllama.nodes.director import plan_take
+
+        self.assertEqual(plan_take(10, 15).count, 1)
+        self.assertEqual(plan_take(15, 15).count, 1)
+        self.assertEqual(plan_take(20, 15).count, 2)
+        self.assertEqual(plan_take(40, 15).count, 3)
+        self.assertEqual(plan_take(50, 15).count, 4)
+        self.assertEqual(plan_take(20, 8).count, 3)
+
+    def test_the_take_comes_close_to_the_duration(self):
+        from comfyllama.nodes.director import plan_take
+
+        for duration in (6, 12, 20, 33, 47, 55):
+            plan = plan_take(duration, 15)
+            # Within one step of H3's frame grid per segment.
+            self.assertLessEqual(abs(plan.seconds - duration), plan.count * 17 / 24 / 2 + 0.05,
+                                 (duration, plan))
+            self.assertLessEqual(plan.segment_seconds, 15.1)
+
+    def test_too_long_is_four_of_the_longest(self):
+        from comfyllama.nodes.director import plan_take
+
+        plan = plan_take(120, 15)
+        self.assertEqual((plan.count, round(plan.seconds, 1)), (4, 55.5))
+
+    def test_the_outputs_follow_the_duration(self):
+        out = self.direct(use_llm=False, prompt="a fox", duration=20, segments=1)
+        self.assertEqual(out[12], 2)
+        self.assertAlmostEqual(out[13], 260 / 24)
+        self.assertEqual(out[7], 481)
+        self.assertAlmostEqual(out[8], 481 / 24)
+
+    def test_without_a_duration_nothing_changes(self):
+        out = self.direct(use_llm=False, prompt="a fox", segments=3, length=124)
+        self.assertEqual((out[12], out[7]), (3, 124))
+        self.assertAlmostEqual(out[13], out[8])
+
+    def test_the_llm_is_told_the_timing(self):
+        with mock.patch("comfyllama.nodes.remote.media_chat",
+                        return_value=('{"segments": ["A.", "B.", "C."]}', "", [])) as chat:
+            out = self.direct(use_llm=True, prompt="a fox crosses the valley", duration=40)
+        self.assertEqual(out[12], 3)
+        self.assertEqual((out[0], out[9], out[10]), ("A.", "B.", "C."))
+        question = chat.call_args.args[2]
+        self.assertIn("Write 3 segments.", question)
+        self.assertIn("The take lasts about 40 seconds", question)
+
+    def test_one_segment_is_told_its_length(self):
+        with mock.patch("comfyllama.nodes.remote.media_chat",
+                        return_value=("A fox runs.", "", [])) as chat:
+            self.direct(use_llm=True, prompt="a fox", duration=8)
+        self.assertIn("The shot lasts about 8 seconds.", chat.call_args.args[2])
+        self.assertIsNone(chat.call_args.kwargs["grammar"])
 
 
 class TestValidation(BrowseTestCase):

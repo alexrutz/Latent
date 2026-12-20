@@ -371,10 +371,48 @@ LLM off, they are the segment prompts as written. The prompts come out on
 `prompt` and `prompt_2` to `prompt_4`, and the count on `segments`. Segment
 boxes past the count are hidden.
 
+**Or just a duration.** Set `duration` to how long the whole video should be,
+and the Director works out the segments: the fewest that keep each one under
+`max_segment_seconds` (15 by default), then the segment length that comes
+closest to the duration. It counts the frames neighbouring segments share, the
+way the long-sequence workflow joins them: two 15-second segments make about
+28.5 s, three 42 s, four 55.5 s. Four segments is the most. The count comes out
+on `segments` and the length of each on `segment_seconds`, for the workflow's
+"Duration per segment". The LLM is told the timing ("3 segments of about 13
+seconds each") and writes one prompt per part of the story from your general
+idea. `duration` 0 leaves the count to `segments`, as before.
+
 The editor only shows what is in use. Slots grow as you fill them, as on the
 picker, and the LLM's settings hide while `use_llm` is off. Latent's form does
 the same. Nothing is removed from the node: every value is still saved and
 sent.
+
+### Wiring it into another workflow
+
+Most MiniMax H3 workflows are built around ComfyUI's stock reference-to-video
+node, which takes each reference on its own socket, so the Director's single
+`references` wire does not fit them as they are. Drop a Media Director into
+the workflow, right-click it and choose **Wire into this workflow (new tab)…**.
+A rewired copy opens in a new tab; the original is not changed. In the copy:
+
+- every stock H3 node, on the top level or inside a subgraph, is a Slots node
+  in the same place, fed by the Director's `references`;
+- references you chose (loaders, a picker) come from the Director instead;
+  references the workflow works out itself, like a continuation's motion
+  tail, keep their wire and their slot;
+- the prompt comes from the Director, one per segment where several H3
+  nodes have prompts of their own (in the order of their inputs or titles);
+- the size, a duration box ("Duration…", "…seconds") and segment switches
+  ("multiple_segments", "segment_index") follow the Director;
+- a starting image that feeds the guides goes through a Starting Image node,
+  bypassed if its loader was;
+- an LLM node, picker or aspect-ratio latent it replaces hands its settings
+  to the Director; loaders, prompt boxes and size nodes left with nothing to
+  do are removed, along with panels left empty;
+- App Mode pins on the replaced nodes move to the Director.
+
+A message lists what was done and anything it could not place. Workflows
+built very differently may still need a hand on what it lists.
 
 **The LLM is asked once per change.** Changing the megapixels reruns the node,
 but the LLM is not asked again: its answer is kept until the idea, a

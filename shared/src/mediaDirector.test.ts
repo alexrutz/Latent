@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { objectInfoFixture } from './fixtures/objectInfo.js';
 import { mediaDirector } from './fixtures/workflows.js';
-import { DIRECTOR_LLM_INPUTS, fitMediaDirector } from './mediaDirector.js';
+import { DIRECTOR_LLM_INPUTS, fitMediaDirector, planTake } from './mediaDirector.js';
+// The editor's copy, which comfyllama's own tests hold to the node's sums.
+import { planTake as editorPlanTake } from '../../comfyllama/web/js/mediaDirector.js';
 import { isLlamaServerField } from './modelServer.js';
 import { buildParamSchema } from './paramSchema.js';
 import { fitReferenceSlots } from './referenceSlots.js';
@@ -66,6 +68,41 @@ describe('the Media Director on the form', () => {
     expect(segmentsShown({})).toEqual([]);
     expect(segmentsShown({ '1.segments': 3 })).toEqual(['prompt_2', 'prompt_3']);
     expect(segmentsShown({ '1.segments': 4 })).toEqual(['prompt_2', 'prompt_3', 'prompt_4']);
+  });
+
+  it('plans a take exactly as the editor and the node do', () => {
+    for (const most of [5, 8, 10, 15, 20]) {
+      for (let half = 1; half <= 240; half++) {
+        expect(planTake(half / 2, most)).toEqual(editorPlanTake(half / 2, most));
+      }
+    }
+    // The long workflow's note: two, three and four 15 s segments.
+    expect(planTake(28.5, 15)).toEqual({ count: 2, window: 362, total: 685 });
+  });
+
+  it('lets a duration decide the number of segment boxes', () => {
+    const workflow = structuredClone(mediaDirector);
+    Object.assign(workflow['1']!.inputs, {
+      segments: 1,
+      prompt_2: '',
+      prompt_3: '',
+      prompt_4: '',
+      duration: 0,
+      max_segment_seconds: 15,
+    });
+    const built = buildParamSchema(workflow, objectInfoFixture);
+    const visible = (values: Record<string, unknown>) =>
+      fitMediaDirector(built, values as never)
+        .fields.filter(
+          (f) =>
+            f.nodeId === '1' &&
+            !f.hidden &&
+            /^(prompt_\d|segments|max_segment_seconds)$/.test(f.inputName),
+        )
+        .map((f) => f.inputName)
+        .sort();
+    expect(visible({})).toEqual(['segments']);
+    expect(visible({ '1.duration': 40 })).toEqual(['max_segment_seconds', 'prompt_2', 'prompt_3']);
   });
 
   it("hides the same settings comfyllama's editor does", () => {

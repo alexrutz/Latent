@@ -37,11 +37,69 @@ function llmOn(schema: ParamSchema, values: ParamValues, nodeId: string): boolea
   return value !== false && value !== 'false';
 }
 
-/** How many segments a Director node is set to, kept within 1 to 4. */
+const MAX_SEGMENTS = 4;
+
+/** Frames snapped up to H3's grid of 17 from 5. Kept in step with director.py. */
+export function h3Frames(frames: number): number {
+  const whole = Math.max(5, Math.round(frames));
+  return whole + ((((5 - (whole % 17)) % 17) + 17) % 17);
+}
+
+/** How long a take of `count` segments of `window` frames comes out. */
+export function takeFrames(count: number, window: number): number {
+  if (count <= 1) return window;
+  const w = Math.max(22, window);
+  const extra = count - 1;
+  const overlap = w === 56 && extra === 3 ? 22 : Math.min(39, w - 17);
+  return w + extra * (w - overlap);
+}
+
+export interface TakePlan {
+  count: number;
+  /** Frames per segment. */
+  window: number;
+  /** Frames in the whole take. */
+  total: number;
+}
+
+/**
+ * The fewest segments, each no longer than the maximum, for a take this long,
+ * then the segment length that comes closest. The node's own sums, so the
+ * form shows as many segment boxes as the node will make.
+ */
+export function planTake(duration: number, maxSegmentSeconds: number): TakePlan {
+  const target = Math.max(0, duration) * 24;
+  const longest = h3Frames(Math.max(1, maxSegmentSeconds) * 24);
+  let count = 1;
+  while (count < MAX_SEGMENTS && takeFrames(count, longest) + 8 < target) count++;
+  let best = { window: 5, off: Infinity };
+  for (let window = 5; window <= longest; window += 17) {
+    if (count > 1 && window < 22) continue;
+    const off = Math.abs(takeFrames(count, window) - target);
+    if (off < best.off) best = { window, off };
+  }
+  return { count, window: best.window, total: takeFrames(count, best.window) };
+}
+
+function valueOf(schema: ParamSchema, values: ParamValues, nodeId: string, input: string): number {
+  const id = `${nodeId}.${input}`;
+  return Number(values[id] ?? schema.fields.find((field) => field.id === id)?.defaultValue);
+}
+
+/** Whether the node's 'duration' is set, which makes it decide the count. */
+function durationDecides(schema: ParamSchema, values: ParamValues, nodeId: string): boolean {
+  const duration = valueOf(schema, values, nodeId, 'duration');
+  return Number.isFinite(duration) && duration > 0;
+}
+
+/** How many segments a Director node makes, kept within 1 to 4. */
 function segmentsOf(schema: ParamSchema, values: ParamValues, nodeId: string): number {
-  const id = `${nodeId}.segments`;
-  const value = Number(values[id] ?? schema.fields.find((field) => field.id === id)?.defaultValue);
-  return Number.isFinite(value) ? Math.min(4, Math.max(1, Math.round(value))) : 1;
+  if (durationDecides(schema, values, nodeId)) {
+    const most = valueOf(schema, values, nodeId, 'max_segment_seconds') || 15;
+    return planTake(valueOf(schema, values, nodeId, 'duration'), most).count;
+  }
+  const value = valueOf(schema, values, nodeId, 'segments');
+  return Number.isFinite(value) ? Math.min(MAX_SEGMENTS, Math.max(1, Math.round(value))) : 1;
 }
 
 const SEGMENT_PROMPT = /^prompt_(\d+)$/;
@@ -61,11 +119,17 @@ export function fitMediaDirector(schema: ParamSchema, values: ParamValues): Para
       .filter((field) => !llmOn(schema, values, field.nodeId))
       .map((field) => field.nodeId),
   );
+  // 'segments' is set by hand only while no duration decides it, and the
+  // longest segment only matters while one does.
+  const idle = (field: ParamField) =>
+    (field.inputName === 'segments' && durationDecides(schema, values, field.nodeId)) ||
+    (field.inputName === 'max_segment_seconds' && !durationDecides(schema, values, field.nodeId));
   const hide = (field: ParamField) =>
     field.classType === MEDIA_DIRECTOR_CLASS &&
     !field.hidden &&
     ((off.has(field.nodeId) && DIRECTOR_LLM_INPUTS.includes(field.inputName)) ||
-      unusedSegment(field));
+      unusedSegment(field) ||
+      idle(field));
   if (!schema.fields.some(hide)) return schema;
   return {
     ...schema,

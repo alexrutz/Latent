@@ -798,7 +798,7 @@ app.registerExtension({
 		nodeType.prototype.onNodeCreated = function () {
 			onNodeCreated?.apply(this, arguments);
 			// The LLM switch and the segment count decide what is shown.
-			for (const name of ["use_llm", "segments"]) {
+			for (const name of ["use_llm", "segments", "duration", "max_segment_seconds"]) {
 				const widget = widgetByName(this, name);
 				if (!widget) continue;
 				const original = widget.callback;
@@ -816,5 +816,68 @@ app.registerExtension({
 			fitDirector(this, showWidget);
 			return result;
 		};
+
+		// Right-click: rewire the workflow around this Director, in a new tab.
+		const getExtraMenuOptions = nodeType.prototype.getExtraMenuOptions;
+		nodeType.prototype.getExtraMenuOptions = function (canvas, options) {
+			const result = getExtraMenuOptions?.apply(this, arguments);
+			options.push({
+				content: "Wire into this workflow (new tab)…",
+				callback: () => wireDirector(this),
+			});
+			return result;
+		};
 	},
 });
+
+/** Tell the person something, as a toast where the frontend has them. */
+function notify(severity, summary, detail) {
+	const toast = app.extensionManager?.toast;
+	if (toast?.add) {
+		toast.add({ severity, summary, detail, life: severity === "error" ? 12000 : 20000 });
+	} else {
+		window.alert(`${summary}\n\n${detail}`);
+	}
+}
+
+/**
+ * Rewire the open workflow around a Media Director: every stock H3 node
+ * becomes a Slots node fed by it, and the loaders, prompts and size nodes it
+ * replaces hand over their settings and go. Done by comfyllama's server (see
+ * director_wire.py); the result opens in a new tab, the original untouched.
+ */
+async function wireDirector(node) {
+	const root = app.rootGraph ?? app.graph;
+	if (node.graph && root && node.graph !== root) {
+		notify("warn", "Media Director", "Put the Media Director on the top level of the workflow, not inside a subgraph, then try again.");
+		return;
+	}
+	let workflow;
+	try {
+		({ workflow } = await app.graphToPrompt());
+	} catch (error) {
+		notify("error", "Media Director", `The workflow could not be read: ${error}`);
+		return;
+	}
+	let result;
+	try {
+		const response = await api.fetchApi("/comfyllama/director/wire", {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ workflow, director: node.id }),
+		});
+		result = await response.json();
+		if (!response.ok) throw new Error(result.error || response.statusText);
+	} catch (error) {
+		notify("error", "Media Director", String(error.message ?? error));
+		return;
+	}
+	const notes = [...(result.report ?? []), ...(result.unplaced ?? []).map((line) => `Not done: ${line}`)];
+	if (!result.changed) {
+		notify("warn", "Nothing to rewire", notes.join("\n"));
+		return;
+	}
+	const current = app.extensionManager?.workflow?.activeWorkflow?.filename ?? "workflow";
+	await app.loadGraphData(result.workflow, true, true, `${current} (Media Director)`);
+	notify("success", "Wired in the Media Director", notes.join("\n"));
+}

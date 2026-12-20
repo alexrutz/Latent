@@ -50,4 +50,21 @@ fitDirector(segments, showWidget);
 assert.deepEqual(visible(), ['use_llm', 'segments', 'prompt_2', 'prompt_3']);
 segments.widgets[1].value = 12;
 assert.equal(segmentCount(segments), 4);
+
+// A duration decides instead, and 'segments' steps aside.
+const timed = {
+  widgets: [
+    { name: 'segments', type: 'number', value: 1 },
+    ...[2, 3, 4].map((n) => ({ name: `prompt_${n}`, type: 'customtext', value: '' })),
+    { name: 'duration', type: 'number', value: 40 },
+    { name: 'max_segment_seconds', type: 'number', value: 15 },
+  ],
+};
+fitDirector(timed, showWidget);
+assert.equal(segmentCount(timed), 3);
+assert.deepEqual(timed.widgets.filter((w) => !w.hidden).map((w) => w.name),
+  ['prompt_2', 'prompt_3', 'duration', 'max_segment_seconds']);
+timed.widgets[4].value = 0;
+fitDirector(timed, showWidget);
+assert.deepEqual(timed.widgets.filter((w) => !w.hidden).map((w) => w.name), ['segments', 'duration']);
 console.log('ok');
