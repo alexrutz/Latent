@@ -29,12 +29,33 @@ export function llmOn(node) {
 	return toggle === undefined || toggle.value !== false;
 }
 
-/** Show the LLM's settings while it is on, hide them while it is off. */
+/** How many segments the node is set to, 1 when it has no such setting. */
+export function segmentCount(node) {
+	const widget = node.widgets?.find((w) => w.name === "segments");
+	const count = Math.round(Number(widget?.value ?? 1));
+	return Number.isFinite(count) ? Math.min(4, Math.max(1, count)) : 1;
+}
+
+/** `prompt_3` → 3; anything else → null. */
+export function segmentOf(name) {
+	const match = /^prompt_(\d+)$/.exec(name ?? "");
+	return match ? Number(match[1]) : null;
+}
+
+/**
+ * Show the LLM's settings while it is on, and the segment prompts up to the
+ * number of segments; hide the rest.
+ */
 export function fitDirector(node, show) {
 	const on = llmOn(node);
+	const count = segmentCount(node);
 	for (const widget of node.widgets ?? []) {
 		if (LLM_WIDGETS.includes(widget.name) || widget.name === FETCH_MODELS) {
 			show(widget, on);
+		}
+		const segment = segmentOf(widget.name);
+		if (segment !== null) {
+			show(widget, segment <= count);
 		}
 	}
 	if (node.computeSize && node.setSize && node.size) {

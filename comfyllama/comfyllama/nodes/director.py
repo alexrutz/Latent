@@ -109,7 +109,7 @@ def _slot_values(kwargs: Dict[str, Any]) -> Dict[str, Any]:
 
 # --- remembering the LLM's answer ------------------------------------------
 
-_ANSWERS: "OrderedDict[str, Tuple[str, str]]" = OrderedDict()
+_ANSWERS: "OrderedDict[str, Tuple[List[str], str]]" = OrderedDict()
 _ANSWERS_KEPT = 32
 
 
@@ -148,14 +148,14 @@ def _fingerprint(value: Any) -> Optional[str]:
     return f"{shape}:{digest}"
 
 
-def remembered(key: str) -> Optional[Tuple[str, str]]:
+def remembered(key: str) -> Optional[Tuple[List[str], str]]:
     found = _ANSWERS.get(key)
     if found is not None:
         _ANSWERS.move_to_end(key)
     return found
 
 
-def remember(key: str, answer: Tuple[str, str]) -> None:
+def remember(key: str, answer: Tuple[List[str], str]) -> None:
     _ANSWERS[key] = answer
     _ANSWERS.move_to_end(key)
     while len(_ANSWERS) > _ANSWERS_KEPT:
@@ -164,6 +164,72 @@ def remember(key: str, answer: Tuple[str, str]) -> None:
 
 def forget_answers() -> None:
     _ANSWERS.clear()
+
+
+#: How many segments a long-sequence workflow can be made of.
+MAX_SEGMENTS = 4
+
+SEGMENT_RULES = (
+    "The video is one continuous take made of several segments, played one "
+    "after another. Write one prompt per segment. Each segment's prompt stands "
+    "on its own: repeat the subject, the setting and the camera, then say what "
+    "happens in that segment, carrying on from the one before. Answer with JSON "
+    'only: {"segments": ["first segment", "second segment", ...]}, one string '
+    "per segment, in order."
+)
+
+
+def segment_count(kwargs: Dict[str, Any]) -> int:
+    try:
+        count = int(kwargs.get("segments", 1) or 1)
+    except (TypeError, ValueError):
+        count = 1
+    return max(1, min(MAX_SEGMENTS, count))
+
+
+def segment_schema(count: int) -> Dict[str, Any]:
+    """The JSON the LLM is held to: exactly `count` prompts."""
+    return {
+        "type": "object",
+        "properties": {"segments": {
+            "type": "array", "items": {"type": "string"},
+            "minItems": count, "maxItems": count,
+        }},
+        "required": ["segments"],
+    }
+
+
+def segment_question(prompt: str, count: int, notes: Dict[int, str]) -> str:
+    """The idea, the number of segments, and any segment the user described."""
+    lines = [prompt.strip(), "", f"Write {count} segments."]
+    for index, note in sorted(notes.items()):
+        if note:
+            lines.append(f"Segment {index} should show: {note}")
+    return "\n".join(lines).strip()
+
+
+def read_segments(answer: str, count: int) -> List[str]:
+    """The prompts out of the LLM's JSON answer, one per segment."""
+    text = (answer or "").strip()
+    # A model that wraps JSON in a code fence despite the grammar.
+    if text.startswith("```"):
+        text = text.strip("`")
+        text = text[text.find("{"):] if "{" in text else text
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise ValueError(
+            "The LLM was asked for the segment prompts as JSON and answered "
+            f"with something else ({error}). Try again, or raise max_tokens if "
+            "the answer was cut off."
+        ) from error
+    items = data.get("segments") if isinstance(data, dict) else data
+    if not isinstance(items, list):
+        raise ValueError("The LLM's answer has no list of segments in it.")
+    texts = [str(item).strip() for item in items[:count]]
+    # A short list leaves the rest blank, which the workflow reads as
+    # "reuse segment 1".
+    return texts + [""] * (count - len(texts))
 
 
 class MediaDirector:
@@ -291,6 +357,25 @@ class MediaDirector:
                 }),
                 "username": ("STRING", {"default": ""}),
                 "password": ("STRING", {"default": ""}),
+                # Appended after everything above: ComfyUI saves widget values
+                # by position, so anything inserted earlier would shift the
+                # values of a workflow saved before these existed.
+                "segments": ("INT", {
+                    "default": 1, "min": 1, "max": MAX_SEGMENTS,
+                    "tooltip": "How many segments the video is made of, for a "
+                               "long-sequence workflow. With the LLM on it writes "
+                               "one prompt per segment; the 'segments' output "
+                               "tells the workflow how many.",
+                }),
+                **{f"prompt_{index}": ("STRING", {
+                    "default": "",
+                    "multiline": True,
+                    "dynamicPrompts": True,
+                    "tooltip": f"Segment {index}. With the LLM on: what should "
+                               "happen in it, if you want to say (blank leaves it "
+                               "to the LLM). Off: its prompt as written; blank "
+                               "lets the workflow reuse segment 1's.",
+                }) for index in range(2, MAX_SEGMENTS + 1)},
             },
             "optional": {
                 "server": ("LLAMA_SERVER", {
@@ -300,10 +385,13 @@ class MediaDirector:
             },
         }
 
+    # The segment outputs last, so links saved to the ones before keep their place.
     RETURN_TYPES = ("STRING", "STRING", REFERENCES_TYPE, "IMAGE",
-                    "LATENT", "INT", "INT", "INT", "FLOAT")
+                    "LATENT", "INT", "INT", "INT", "FLOAT",
+                    "STRING", "STRING", "STRING", "INT")
     RETURN_NAMES = ("prompt", "thinking", "references", "starting_image",
-                    "latent", "width", "height", "length", "seconds")
+                    "latent", "width", "height", "length", "seconds",
+                    "prompt_2", "prompt_3", "prompt_4", "segments")
     FUNCTION = "direct"
     CATEGORY = CATEGORY_DIRECTOR
     DESCRIPTION = (
@@ -334,23 +422,29 @@ class MediaDirector:
         references = picked[-1]
         starting = pictures[0]
 
+        count = segment_count(kwargs)
         if use_llm:
-            text, thought = self._ask(prompt, references, kwargs)
+            texts, thought = self._ask(prompt, references, kwargs)
         else:
-            text, thought = prompt, ""
+            texts = [prompt] + [str(kwargs.get(f"prompt_{index}", "") or "")
+                                for index in range(2, count + 1)]
+            thought = ""
+        # Segments past the count hand out nothing; the workflow ignores them.
+        texts = (list(texts) + [""] * MAX_SEGMENTS)[:MAX_SEGMENTS]
 
         latent, width, height = self._latent(starting, kwargs)
         length = self._length(videos, kwargs)
         seconds = length / max(0.1, float(kwargs.get("frame_rate", 24.0)))
-        return (text, thought, references, starting, latent, width, height,
-                length, seconds)
+        return (texts[0], thought, references, starting, latent, width, height,
+                length, seconds, texts[1], texts[2], texts[3], count)
 
     # ------------------------------------------------------------------
 
     @staticmethod
     def _ask(prompt: str, references: List[Dict[str, Any]],
-             kwargs: Dict[str, Any]) -> Tuple[str, str]:
-        from .remote import media_chat
+             kwargs: Dict[str, Any]) -> Tuple[List[str], str]:
+        """The prompt for each segment the LLM was asked for, and its thinking."""
+        from .remote import media_chat, output_grammar
 
         if not (prompt or "").strip() and not references:
             raise ValueError(
@@ -360,6 +454,12 @@ class MediaDirector:
         settings = {name: kwargs.get(name) for name in LLM_INPUTS
                     if name not in ("api_key", "username", "password")}
         settings["prompt"] = prompt
+        count = segment_count(kwargs)
+        notes = {index: str(kwargs.get(f"prompt_{index}", "") or "").strip()
+                 for index in range(2, count + 1)}
+        if count > 1:
+            settings["segments"] = count
+            settings["notes"] = notes
         server = kwargs.get("server")
         if server is not None:
             settings["server"] = getattr(server, "base_url", repr(server))
@@ -382,8 +482,15 @@ class MediaDirector:
             timeout=int(kwargs.get("timeout", 300) or 300),
             model=model,
         )
+        system = str(kwargs.get("system", DEFAULT_SYSTEM) or "")
+        question = prompt
+        grammar = None
+        if count > 1:
+            system = (system + "\n\n" + SEGMENT_RULES).strip()
+            question = segment_question(prompt, count, notes)
+            grammar = output_grammar("json_schema", json.dumps(segment_schema(count)))
         text, thought, _ = media_chat(
-            connection, str(kwargs.get("system", DEFAULT_SYSTEM) or ""), prompt, None,
+            connection, system, question, None,
             references=references or None,
             video_mode=str(kwargs.get("video_mode", "auto")),
             video_frames=int(kwargs.get("video_frames", 8)),
@@ -393,15 +500,16 @@ class MediaDirector:
             temperature=float(kwargs.get("temperature", 0.7)),
             top_p=float(kwargs.get("top_p", 0.95)),
             seed=seed,
+            grammar=grammar,
             model=model if server is not None else "",
         )
-        text = (text or "").strip()
-        if not text:
+        texts = read_segments(text, count) if count > 1 else [(text or "").strip()]
+        if not texts[0]:
             raise ValueError("The LLM answered with an empty prompt. Try again, "
                              "or raise max_tokens if it spent them thinking.")
         if seed >= 0:
-            remember(key, (text, thought or ""))
-        return text, thought or ""
+            remember(key, (texts, thought or ""))
+        return texts, thought or ""
 
     @staticmethod
     def _latent(starting, kwargs: Dict[str, Any]):
@@ -444,4 +552,4 @@ class MediaDirector:
         return h3_length(max(seconds, 0.0)) if not math.isnan(seconds) else length
 
 
-__all__ = ["MediaDirector", "LLM_INPUTS", "SIZE_FROM", "LENGTH_FROM"]
+__all__ = ["MediaDirector", "LLM_INPUTS", "SIZE_FROM", "LENGTH_FROM", "MAX_SEGMENTS"]

@@ -362,6 +362,15 @@ reference wired into `video_1` stays `<Video 1>`, and your chosen clips follow
 it as `<Video 2>` and `<Video 3>`. With no picture or video reference at all,
 the Slots node makes the video from the prompt alone, as the stock node does.
 
+**Long videos in segments.** For a workflow that makes one take from several
+segments (each with its own H3 node and prompt), set `segments` to 2, 3 or 4.
+With the LLM on, it writes one prompt per segment in one go: each repeats the
+subject, setting and camera, then moves the action on. `prompt_2` to
+`prompt_4` are optional notes on what should happen in that segment. With the
+LLM off, they are the segment prompts as written. The prompts come out on
+`prompt` and `prompt_2` to `prompt_4`, and the count on `segments`. Segment
+boxes past the count are hidden.
+
 The editor only shows what is in use. Slots grow as you fill them, as on the
 picker, and the LLM's settings hide while `use_llm` is off. Latent's form does
 the same. Nothing is removed from the node: every value is still saved and

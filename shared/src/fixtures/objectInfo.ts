@@ -895,6 +895,10 @@ export const objectInfoFixture: ObjectInfo = {
       'INT',
       'INT',
       'FLOAT',
+      'STRING',
+      'STRING',
+      'STRING',
+      'INT',
     ],
     output_name: [
       'prompt',
@@ -906,6 +910,10 @@ export const objectInfoFixture: ObjectInfo = {
       'height',
       'length',
       'seconds',
+      'prompt_2',
+      'prompt_3',
+      'prompt_4',
+      'segments',
     ],
     input: {
       required: {
@@ -1007,6 +1015,10 @@ export const objectInfoFixture: ObjectInfo = {
         api_key: ['STRING', { default: '' }],
         username: ['STRING', { default: '' }],
         password: ['STRING', { default: '' }],
+        segments: ['INT', { default: 1, min: 1, max: 4 }],
+        prompt_2: ['STRING', { default: '', multiline: true, dynamicPrompts: true }],
+        prompt_3: ['STRING', { default: '', multiline: true, dynamicPrompts: true }],
+        prompt_4: ['STRING', { default: '', multiline: true, dynamicPrompts: true }],
       },
       optional: { server: ['LLAMA_SERVER', {}] },
     },

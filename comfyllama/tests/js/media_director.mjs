@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { FETCH_MODELS, LLM_WIDGETS, fitDirector, llmOn } from '../../web/js/mediaDirector.js';
+import { FETCH_MODELS, LLM_WIDGETS, fitDirector, llmOn, segmentCount } from '../../web/js/mediaDirector.js';
 import { showWidget } from '../../web/js/workflowWidgets.js';
 
 const node = {
@@ -33,4 +33,21 @@ node.widgets[1].value = true;
 fitDirector(node, showWidget);
 assert.equal(node.widgets.find((w) => w.name === FETCH_MODELS).type, 'button');
 assert.equal(shown().length, node.widgets.length);
+
+// Segment prompts show up to the number of segments.
+const segments = {
+  widgets: [
+    { name: 'use_llm', type: 'toggle', value: false },
+    { name: 'segments', type: 'number', value: 1 },
+    ...[2, 3, 4].map((n) => ({ name: `prompt_${n}`, type: 'customtext', value: '' })),
+  ],
+};
+const visible = () => segments.widgets.filter((w) => !w.hidden).map((w) => w.name);
+fitDirector(segments, showWidget);
+assert.deepEqual(visible(), ['use_llm', 'segments']);
+segments.widgets[1].value = 3;
+fitDirector(segments, showWidget);
+assert.deepEqual(visible(), ['use_llm', 'segments', 'prompt_2', 'prompt_3']);
+segments.widgets[1].value = 12;
+assert.equal(segmentCount(segments), 4);
 console.log('ok');

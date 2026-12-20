@@ -797,11 +797,13 @@ app.registerExtension({
 		const onNodeCreated = nodeType.prototype.onNodeCreated;
 		nodeType.prototype.onNodeCreated = function () {
 			onNodeCreated?.apply(this, arguments);
-			const toggle = widgetByName(this, "use_llm");
-			if (toggle) {
-				const original = toggle.callback;
-				toggle.callback = (...args) => {
-					const result = original?.apply(toggle, args);
+			// The LLM switch and the segment count decide what is shown.
+			for (const name of ["use_llm", "segments"]) {
+				const widget = widgetByName(this, name);
+				if (!widget) continue;
+				const original = widget.callback;
+				widget.callback = (...args) => {
+					const result = original?.apply(widget, args);
 					fitDirector(this, showWidget);
 					return result;
 				};

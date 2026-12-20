@@ -27,8 +27,16 @@ class TestTheShape(unittest.TestCase):
         self.assertEqual(
             node_class().RETURN_NAMES,
             ("prompt", "thinking", "references", "starting_image", "latent",
-             "width", "height", "length", "seconds"),
+             "width", "height", "length", "seconds",
+             # Added later, so after the rest: saved links keep their places.
+             "prompt_2", "prompt_3", "prompt_4", "segments"),
         )
+
+    def test_the_segment_settings_come_after_every_older_widget(self):
+        """Widget values are saved by position: new ones go on the end."""
+        names = list(node_class().INPUT_TYPES()["required"])
+        self.assertEqual(names[-4:], ["segments", "prompt_2", "prompt_3", "prompt_4"])
+        self.assertEqual(names[names.index("password") + 1], "segments")
 
     def test_every_slot_browses_and_has_its_switch(self):
         inputs = node_class().INPUT_TYPES()["required"]
@@ -195,6 +203,57 @@ class TestWithTheLLM(DirectorTestCase):
         _, chat = self.ask(picture_2=f"{self.key}/cat.png")
         references = chat.call_args.kwargs["references"]
         self.assertEqual([(r["label"], r["slot"]) for r in references], [("<Picture 1>", 2)])
+
+
+class TestSegments(DirectorTestCase):
+    def ask(self, answer, **kwargs):
+        with mock.patch("comfyllama.nodes.remote.media_chat",
+                        return_value=(answer, "", [])) as chat:
+            out = self.direct(**{"use_llm": True, "prompt": "a fox", **kwargs})
+        return out, chat
+
+    def test_one_segment_is_the_plain_prompt(self):
+        out, chat = self.ask("A fox runs.")
+        self.assertEqual((out[0], out[9], out[12]), ("A fox runs.", "", 1))
+        self.assertIsNone(chat.call_args.kwargs["grammar"])
+
+    def test_the_llm_writes_one_prompt_per_segment(self):
+        out, chat = self.ask('{"segments": ["One.", "Two.", "Three."]}',
+                             segments=3, prompt_3="it jumps the river")
+        self.assertEqual(out[0], "One.")
+        self.assertEqual((out[9], out[10], out[11]), ("Two.", "Three.", ""))
+        self.assertEqual(out[12], 3)
+        args, kwargs = chat.call_args
+        self.assertIn("one prompt per segment", args[1])
+        self.assertIn("Write 3 segments.", args[2])
+        self.assertIn("Segment 3 should show: it jumps the river", args[2])
+        schema = kwargs["grammar"]["schema"]["properties"]["segments"]
+        self.assertEqual((schema["minItems"], schema["maxItems"]), (3, 3))
+
+    def test_a_short_answer_leaves_the_rest_to_segment_1(self):
+        out, _ = self.ask('{"segments": ["Only one."]}', segments=2)
+        self.assertEqual((out[0], out[9]), ("Only one.", ""))
+
+    def test_an_answer_that_is_not_json_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.ask("A fox runs.", segments=2)
+
+    def test_changing_the_segments_asks_again(self):
+        self.ask('{"segments": ["A.", "B."]}', segments=2)
+        _, chat = self.ask('{"segments": ["A.", "B.", "C."]}', segments=3)
+        self.assertEqual(chat.call_count, 1)
+        _, chat = self.ask('{"segments": ["A.", "B.", "C."]}', segments=3)
+        chat.assert_not_called()
+
+    def test_without_the_llm_the_segments_go_as_written(self):
+        out = self.direct(use_llm=False, prompt="one", prompt_2="two", prompt_3="three",
+                          prompt_4="four", segments=3)
+        self.assertEqual((out[0], out[9], out[10], out[11], out[12]),
+                         ("one", "two", "three", "", 3))
+
+    def test_the_count_is_kept_within_one_to_four(self):
+        self.assertEqual(self.direct(use_llm=False, segments=9)[12], 4)
+        self.assertEqual(self.direct(use_llm=False, segments=0)[12], 1)
 
 
 class TestValidation(BrowseTestCase):

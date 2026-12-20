@@ -55,6 +55,19 @@ describe('the Media Director on the form', () => {
     expect(on).toContain('temperature');
   });
 
+  it('shows the segment prompts up to the number of segments', () => {
+    const workflow = structuredClone(mediaDirector);
+    Object.assign(workflow['1']!.inputs, { segments: 1, prompt_2: '', prompt_3: '', prompt_4: '' });
+    const built = buildParamSchema(workflow, objectInfoFixture);
+    const segmentsShown = (values: Record<string, unknown>) =>
+      fitMediaDirector(built, values as never)
+        .fields.filter((f) => f.nodeId === '1' && !f.hidden && /^prompt_\d$/.test(f.inputName))
+        .map((f) => f.inputName);
+    expect(segmentsShown({})).toEqual([]);
+    expect(segmentsShown({ '1.segments': 3 })).toEqual(['prompt_2', 'prompt_3']);
+    expect(segmentsShown({ '1.segments': 4 })).toEqual(['prompt_2', 'prompt_3', 'prompt_4']);
+  });
+
   it("hides the same settings comfyllama's editor does", () => {
     const source = readFileSync(
       new URL('../../comfyllama/comfyllama/nodes/director.py', import.meta.url),

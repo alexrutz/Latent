@@ -1,4 +1,4 @@
-import type { ParamSchema, ParamValues } from './paramTypes.js';
+import type { ParamField, ParamSchema, ParamValues } from './paramTypes.js';
 
 /**
  * comfyllama's Media Director, as a form.
@@ -37,24 +37,38 @@ function llmOn(schema: ParamSchema, values: ParamValues, nodeId: string): boolea
   return value !== false && value !== 'false';
 }
 
-/** The schema with a switched-off LLM's settings hidden; untouched otherwise. */
+/** How many segments a Director node is set to, kept within 1 to 4. */
+function segmentsOf(schema: ParamSchema, values: ParamValues, nodeId: string): number {
+  const id = `${nodeId}.segments`;
+  const value = Number(values[id] ?? schema.fields.find((field) => field.id === id)?.defaultValue);
+  return Number.isFinite(value) ? Math.min(4, Math.max(1, Math.round(value))) : 1;
+}
+
+const SEGMENT_PROMPT = /^prompt_(\d+)$/;
+
+/**
+ * The schema with a switched-off LLM's settings hidden, and the segment
+ * prompts past the number of segments; untouched otherwise.
+ */
 export function fitMediaDirector(schema: ParamSchema, values: ParamValues): ParamSchema {
+  const unusedSegment = (field: ParamField) => {
+    const match = SEGMENT_PROMPT.exec(field.inputName);
+    return match !== null && Number(match[1]) > segmentsOf(schema, values, field.nodeId);
+  };
   const off = new Set(
     schema.fields
       .filter((field) => field.classType === MEDIA_DIRECTOR_CLASS && field.inputName === 'use_llm')
       .filter((field) => !llmOn(schema, values, field.nodeId))
       .map((field) => field.nodeId),
   );
-  if (off.size === 0) return schema;
+  const hide = (field: ParamField) =>
+    field.classType === MEDIA_DIRECTOR_CLASS &&
+    !field.hidden &&
+    ((off.has(field.nodeId) && DIRECTOR_LLM_INPUTS.includes(field.inputName)) ||
+      unusedSegment(field));
+  if (!schema.fields.some(hide)) return schema;
   return {
     ...schema,
-    fields: schema.fields.map((field) =>
-      off.has(field.nodeId) &&
-      field.classType === MEDIA_DIRECTOR_CLASS &&
-      DIRECTOR_LLM_INPUTS.includes(field.inputName) &&
-      !field.hidden
-        ? { ...field, hidden: true }
-        : field,
-    ),
+    fields: schema.fields.map((field) => (hide(field) ? { ...field, hidden: true } : field)),
   };
 }
