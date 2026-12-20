@@ -4053,6 +4053,41 @@ test.describe('the chat module', () => {
     await expect(page.getByTestId('more-menu')).toHaveCount(0);
   });
 
+  /*
+   * Put away by a tap anywhere else, or Escape.
+   *
+   * The layer meant to catch the outside tap was fixed-positioned inside the
+   * blurred bar, which made it only as big as the bar: a tap on the page went
+   * through to whatever was there and the menu stayed open.
+   */
+  test('puts the More menu away on a tap elsewhere, or Escape', async ({ page }) => {
+    await open(page, '/settings');
+    const menu = page.getByTestId('more-menu');
+    const more = page.getByRole('button', { name: 'More modules' });
+
+    // A tap on the page closes it, and only closes it: the button underneath
+    // is not pressed on the way.
+    await more.click();
+    await expect(menu).toBeVisible();
+    await page.getByRole('button', { name: 'Workflows', exact: true }).click();
+    await expect(menu).toHaveCount(0);
+    await expect(page).toHaveURL(/\/settings$/);
+
+    // Escape, with the focus back on the button that opened it.
+    await more.click();
+    await expect(menu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(more).toBeFocused();
+
+    // Another tab goes where it says.
+    await more.click();
+    await expect(menu).toBeVisible();
+    await page.locator('nav').getByRole('link', { name: 'Gallery', exact: true }).click();
+    await expect(menu).toHaveCount(0);
+    await expect(page).toHaveURL(/\/gallery/);
+  });
+
   test('streams a reply and folds the reasoning away', async ({ page }) => {
     await script({
       reasoning: 'They want something calm.',
@@ -10450,7 +10485,7 @@ test.describe('modules', () => {
     await page.getByRole('button', { name: 'More modules' }).click();
     await expect(page.getByTestId('more-menu')).not.toContainText('Prompt batch');
     await expect(page.getByTestId('more-menu')).toContainText('Gallery notes');
-    await page.reload();
+    await page.keyboard.press('Escape');
     await expect(page.getByTestId('more-menu')).toHaveCount(0);
     await list
       .locator('[data-module="prompt-batch"]')

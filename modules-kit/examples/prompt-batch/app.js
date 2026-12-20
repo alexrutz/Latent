@@ -5,7 +5,14 @@
   const prompts = document.getElementById('prompts');
   const jobs = document.getElementById('jobs');
 
-  const workflows = await latent.workflows.list();
+  // Everything read first, then the form filled in one go: filling the list
+  // and restoring the last choice a moment later let a choice made in between
+  // be overwritten.
+  const [workflows, remembered, lastPrompts] = await Promise.all([
+    latent.workflows.list(),
+    latent.storage.get('lastWorkflow'),
+    latent.storage.get('lastPrompts'),
+  ]);
   for (const workflow of workflows) {
     // Only workflows that take a prompt make sense here.
     if (!workflow.inputs.some((input) => input.name === 'prompt')) continue;
@@ -14,9 +21,11 @@
     option.textContent = workflow.name;
     select.appendChild(option);
   }
-  const remembered = await latent.storage.get('lastWorkflow');
-  if (remembered) select.value = remembered;
-  prompts.value = (await latent.storage.get('lastPrompts')) || '';
+  // Only a workflow that still exists; a removed one would blank the choice.
+  if (remembered && workflows.some((workflow) => workflow.id === remembered)) {
+    select.value = remembered;
+  }
+  prompts.value = lastPrompts || '';
 
   document.getElementById('vary').onclick = async () => {
     const first = prompts.value.split('\n').find((line) => line.trim());

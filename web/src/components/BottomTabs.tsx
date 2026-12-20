@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 
 import { useKeyboardOpen } from '../state/keyboard';
@@ -98,6 +98,31 @@ export function ChatMark({ className = 'size-[1.15rem]' }: { className?: string 
 }
 
 /**
+ * Swallow the click that the tap now under way turns into, and only that one.
+ *
+ * Ended by the click, by the next tap starting (this one was a scroll, not a
+ * press, so no click is coming), or after a second at the most — so a quick
+ * second tap after it is never eaten too.
+ */
+function swallowNextClick() {
+  const swallow = (event: MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    stop();
+  };
+  const stop = () => {
+    document.removeEventListener('click', swallow, true);
+    document.removeEventListener('pointerdown', stop, true);
+    window.clearTimeout(timer);
+  };
+  document.addEventListener('click', swallow, true);
+  // Added while the current tap's pointerdown is being dispatched, so it only
+  // hears the next one.
+  document.addEventListener('pointerdown', stop, true);
+  const timer = window.setTimeout(stop, 1000);
+}
+
+/**
  * Bottom navigation, because the bottom of the screen is the only part of a
  * phone you can reach one-handed.
  */
@@ -115,6 +140,49 @@ export function BottomTabs({ raised = false }: { raised?: boolean } = {}) {
 
   // Any navigation closes it, including one made from inside the menu.
   useEffect(() => setMoreOpen(false), [pathname]);
+
+  const navRef = useRef<HTMLElement>(null);
+  const menuRef = useRef<HTMLUListElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+
+  /*
+   * A tap anywhere else puts it away, and so does Escape.
+   *
+   * Listened for on the document rather than with a full-screen layer behind
+   * the menu. That layer was `position: fixed`, and the bar's backdrop blur
+   * makes the bar the box a fixed child is placed in, so the layer only ever
+   * covered the bar: a tap on the page above went straight through and the
+   * menu stayed open. The document sees every tap, whatever the bar's styling.
+   *
+   * A tap on the page that closes the menu does only that, as the layer meant
+   * it to: the click it would have become is swallowed, so putting the menu
+   * away does not also open a picture or press a button underneath it. A tap
+   * on another tab goes through — where to go is plain from what was tapped.
+   */
+  useEffect(() => {
+    if (!moreOpen) return;
+    const inside = (target: EventTarget | null) =>
+      target instanceof Node &&
+      (menuRef.current?.contains(target) || moreButtonRef.current?.contains(target));
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (inside(event.target)) return;
+      const onTabs = event.target instanceof Node && navRef.current?.contains(event.target);
+      if (!onTabs) swallowNextClick();
+      setMoreOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setMoreOpen(false);
+      moreButtonRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [moreOpen]);
 
   // Latent's own, then the modules loaded from your module folders.
   const moreTabs = [...MORE, ...useModuleTabs()];
@@ -143,6 +211,7 @@ export function BottomTabs({ raised = false }: { raised?: boolean } = {}) {
       app up and left a strip of background where it had been.
     */
     <nav
+      ref={navRef}
       className={cn(
         'latent-tabbar safe-b relative shrink-0 touch-none bg-surface/95 backdrop-blur',
         raised && 'z-90',
@@ -150,13 +219,8 @@ export function BottomTabs({ raised = false }: { raised?: boolean } = {}) {
     >
       {moreOpen && (
         <>
-          {/* Tapping anywhere else puts it away, the way a menu should. */}
-          <div
-            role="presentation"
-            onClick={() => setMoreOpen(false)}
-            className="fixed inset-0 z-10"
-          />
           <ul
+            ref={menuRef}
             data-testid="more-menu"
             className="animate-rise absolute right-2 bottom-full z-20 mb-2 w-44 overflow-hidden rounded-xl border border-line bg-surface shadow-lg"
           >
@@ -277,6 +341,7 @@ export function BottomTabs({ raised = false }: { raised?: boolean } = {}) {
               {tab.to === MORE_AFTER && (
                 <li className="min-w-0 flex-1">
                   <button
+                    ref={moreButtonRef}
                     type="button"
                     onClick={() => {
                       // The menu is navigation too, so it is also a way back in.
