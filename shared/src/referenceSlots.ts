@@ -13,7 +13,11 @@ import type { ParamField, ParamSchema, ParamValues } from './paramTypes.js';
  * still goes to ComfyUI, so nothing about a run depends on what is on screen.
  */
 /** The picker, and the Media Director that carries the same slots. */
-const PICKER_CLASSES = new Set(['MiniMaxH3ReferencePicker', 'MediaDirector']);
+const PICKER_CLASSES = new Set([
+  'MiniMaxH3ReferencePicker',
+  'MiniMaxH3ReferencePickerCompact',
+  'MediaDirector',
+]);
 const SLOT = /^(picture|video|audio)_(\d+)$/;
 
 /** `video_2` → its kind and number; anything else → null. */

@@ -226,7 +226,11 @@ function isImageLoaderInput(classType: string, inputName: string, options: Input
  */
 const FOLDER_IMAGE_CLASS = 'LoadImageFromFolder';
 /** Nodes with the picker's slots: the picker, and the Media Director built on it. */
-const REFERENCE_PICKER_CLASSES = new Set(['MiniMaxH3ReferencePicker', 'MediaDirector']);
+const REFERENCE_PICKER_CLASSES = new Set([
+  'MiniMaxH3ReferencePicker',
+  'MiniMaxH3ReferencePickerCompact',
+  'MediaDirector',
+]);
 
 /** Which kind of file a browsed slot takes, from the name of the slot. */
 export function browseKindOf(field: {

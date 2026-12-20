@@ -391,6 +391,34 @@ class MiniMaxH3ReferencePicker:
         return (*pictures, *videos, *soundtracks, *audios, references)
 
 
+class MiniMaxH3ReferencePickerCompact(MiniMaxH3ReferencePicker):
+    """The picker with two outputs instead of nineteen.
+
+    The same slots, switches and browsing, but only the bundle and the starting
+    picture come out. The Slots node takes the bundle on its ``references``
+    input and puts each reference back in its own slot, so per-slot outputs are
+    only needed for the stock node's autogrow sockets.
+
+    A separate node rather than a setting on the picker: ComfyUI sends each
+    wire as the position of its output, so outputs cannot be hidden or dropped
+    from a node without moving every saved wire after them.
+    """
+
+    RETURN_TYPES = (REFERENCES_TYPE, "IMAGE")
+    RETURN_NAMES = ("references", "starting_image")
+    FUNCTION = "pick_compact"
+    DESCRIPTION = (
+        "Pick up to nine reference pictures, three videos and three audio clips "
+        "from folders, and hand them all out on one 'references' wire for the "
+        "Slots node or a chat node, plus picture 1 as 'starting_image'."
+    )
+
+    def pick_compact(self, **kwargs):
+        picked = self.pick(**kwargs)
+        # Picture 1, or the first video's opening frame when picture 1 is empty.
+        return (picked[-1], picked[0])
+
+
 #: The native MiniMax H3 nodes' frame rate, and the grid their length snaps to.
 H3_FPS = 24
 
@@ -484,7 +512,7 @@ class MiniMaxH3VideoDuration:
         )
 
 
-__all__ = ["MiniMaxH3ReferencePicker", "MiniMaxH3VideoDuration", "load_video", "load_audio"]
+__all__ = ["MiniMaxH3ReferencePicker", "MiniMaxH3ReferencePickerCompact", "MiniMaxH3VideoDuration", "load_video", "load_audio"]
 
 
 class MiniMaxH3StartingImage:

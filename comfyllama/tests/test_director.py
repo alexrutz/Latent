@@ -269,3 +269,45 @@ class TestTheSlotsNodeTakesTheBundle(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTheCompactPicker(BrowseTestCase):
+    """The picker's slots with only the bundle and the starting picture out."""
+
+    def node(self):
+        from comfyllama.nodes.refpicker import MiniMaxH3ReferencePickerCompact
+
+        return MiniMaxH3ReferencePickerCompact
+
+    def test_it_is_registered_with_two_outputs(self):
+        from comfyllama.nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
+
+        self.assertIs(NODE_CLASS_MAPPINGS["MiniMaxH3ReferencePickerCompact"], self.node())
+        self.assertIn("compact", NODE_DISPLAY_NAME_MAPPINGS["MiniMaxH3ReferencePickerCompact"])
+        self.assertEqual(self.node().RETURN_NAMES, ("references", "starting_image"))
+        self.assertEqual(self.node().RETURN_TYPES, ("LLAMA_REFERENCES", "IMAGE"))
+
+    def test_it_has_the_pickers_slots(self):
+        from comfyllama.nodes.refpicker import MiniMaxH3ReferencePicker
+
+        self.assertEqual(self.node().INPUT_TYPES(), MiniMaxH3ReferencePicker.INPUT_TYPES())
+
+    def test_nothing_chosen_gives_an_empty_bundle_and_no_picture(self):
+        self.assertEqual(self.node()().pick_compact(), ([], None))
+
+    @unittest.skipUnless(CAN_DECODE, "needs Pillow, numpy and torch")
+    def test_the_bundle_and_picture_1_come_out(self):
+        from PIL import Image
+
+        Image.new("RGB", (8, 4)).save(os.path.join(self.root, "one.png"))
+        Image.new("RGB", (4, 4)).save(os.path.join(self.root, "two.png"))
+        references, starting = self.node()().pick_compact(
+            picture_1=f"{self.key}/one.png", picture_3=f"{self.key}/two.png")
+        self.assertEqual([(r["label"], r["slot"]) for r in references],
+                         [("<Picture 1>", 1), ("<Picture 2>", 3)])
+        self.assertEqual(tuple(starting.shape), (1, 4, 8, 3))
+
+    def test_the_editor_gives_it_browse_buttons(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        source = open(os.path.join(root, "web", "js", "browser.js"), encoding="utf-8").read()
+        self.assertIn('"MiniMaxH3ReferencePickerCompact"', source)

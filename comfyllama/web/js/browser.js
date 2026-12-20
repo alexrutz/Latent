@@ -28,7 +28,12 @@ const THUMB = "/comfyllama/browse/thumb";
  * widget itself in Python (`comfyllama_browse`) and read back from the node
  * definition here — so adding a slot is a line in one file, not two.
  */
-const BROWSER_NODES = new Set(["LoadImageFromFolder", "MiniMaxH3ReferencePicker", "MediaDirector"]);
+const BROWSER_NODES = new Set([
+	"LoadImageFromFolder",
+	"MiniMaxH3ReferencePicker",
+	"MiniMaxH3ReferencePickerCompact",
+	"MediaDirector",
+]);
 
 /** The fallback for `LoadImageFromFolder`, which predates the declaration. */
 const LEGACY_WIDGETS = { LoadImageFromFolder: { image: "image" } };

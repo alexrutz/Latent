@@ -1078,3 +1078,11 @@ export const objectInfoFixture: ObjectInfo = {
     output_name: ['positive', 'latent', 'prompt'],
   },
 };
+
+/** The picker with only the bundle and picture 1 coming out: the same slots. */
+objectInfoFixture.MiniMaxH3ReferencePickerCompact = {
+  ...objectInfoFixture.MiniMaxH3ReferencePicker!,
+  display_name: 'MiniMax H3 Reference Picker (compact)',
+  output: ['LLAMA_REFERENCES', 'IMAGE'],
+  output_name: ['references', 'starting_image'],
+};
