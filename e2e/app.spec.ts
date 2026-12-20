@@ -7161,6 +7161,56 @@ test.describe('uploading a reference clip', () => {
 });
 
 /**
+ * The reference picker's slots grow as they are filled.
+ *
+ * Nine pictures, three videos and three sounds, nearly all empty on any one
+ * run, made a form of fifteen empty boxes. Each kind now shows what is filled
+ * and one empty slot after it.
+ */
+test.describe('reference slots that grow', () => {
+  test.beforeEach(async () => {
+    await resetState();
+    const inputs: Record<string, unknown> = { video_fps: 24, video_seconds: 15 };
+    const slots = [
+      ...Array.from({ length: 9 }, (_, i) => `picture_${i + 1}`),
+      ...Array.from({ length: 3 }, (_, i) => `video_${i + 1}`),
+      ...Array.from({ length: 3 }, (_, i) => `audio_${i + 1}`),
+    ];
+    for (const slot of slots) inputs[slot] = '';
+    for (const slot of slots) inputs[`use_${slot}`] = true;
+    inputs.first_frame_as_picture = true;
+    const graph = {
+      ...minimaxReferencePicker,
+      '1': { class_type: 'MiniMaxH3ReferencePicker', inputs },
+    };
+    await withApi((ctx) => ctx.post('/api/workflows', { data: { name: 'H3 all slots', graph } }));
+  });
+
+  test('shows one empty slot per kind, and the next once it is filled', async ({ page }) => {
+    await open(page, '/');
+    const slots = page.getByTestId('image-drop');
+    await expect(slots.filter({ hasText: 'Picture 1' })).toBeVisible();
+    await expect(slots.filter({ hasText: 'Video 1' })).toBeVisible();
+    await expect(slots.filter({ hasText: 'Audio 1' })).toBeVisible();
+    await expect(slots).toHaveCount(3);
+
+    await slots
+      .filter({ hasText: 'Picture 1' })
+      .getByRole('button', { name: 'Browse folders' })
+      .click();
+    const sheet = page.getByRole('dialog', { name: 'Pick a picture' });
+    await sheet.getByRole('button', { name: 'monday', exact: true }).click();
+    await sheet.locator('img[alt="render_0008.png"]').click();
+    await expect(sheet).toBeHidden();
+
+    await expect(slots.filter({ hasText: 'Picture 2' })).toBeVisible();
+    await expect(slots).toHaveCount(4);
+    await expect(slots.filter({ hasText: 'Picture 3' })).toHaveCount(0);
+    await page.screenshot({ path: 'test-results/120-growing-slots.png' });
+  });
+});
+
+/**
  * The sampler's work in progress, in the Generating sheet.
  *
  * ComfyUI sends no previews unless a run asks — its own page asks, which is

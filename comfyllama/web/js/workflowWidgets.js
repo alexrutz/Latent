@@ -83,3 +83,42 @@ export function repairNullsOnConfigure(nodeType, nodeData) {
 		return onConfigure?.apply(this, arguments);
 	};
 }
+
+const HIDDEN_TYPE = "comfyllama-hidden";
+
+/**
+ * Hide a widget, or show it again, without taking it out of the workflow.
+ *
+ * The value stays in place and is still saved: the widget list is positional,
+ * so a hidden widget has to keep its spot.
+ */
+export function showWidget(widget, visible) {
+	if (!widget) {
+		return;
+	}
+	// Newer frontends honour `hidden` on their own; the type swap covers the
+	// older ones that draw every widget unconditionally.
+	widget.hidden = !visible;
+	if (!visible) {
+		if (widget.type !== HIDDEN_TYPE) {
+			widget.originalType = widget.type;
+			widget.originalComputeSize = widget.computeSize;
+			widget.type = HIDDEN_TYPE;
+			widget.computeSize = () => [0, -4];
+			// Keep the value reachable for "export (API)": a frontend that
+			// does not recognise the swapped type may otherwise drop it. The
+			// node declares these inputs optional too, so a dropped value is
+			// survivable either way.
+			widget.serializeValue = () => widget.value;
+		}
+		if (widget.inputEl) {
+			widget.inputEl.style.display = "none";
+		}
+	} else if (widget.type === HIDDEN_TYPE) {
+		widget.type = widget.originalType;
+		widget.computeSize = widget.originalComputeSize;
+		if (widget.inputEl) {
+			widget.inputEl.style.display = "";
+		}
+	}
+}

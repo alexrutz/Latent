@@ -200,6 +200,14 @@ that slot can use — pictures for picture slots, clips for video slots, sound f
 audio slots. Each slot has an output. Wire the ones you filled into the stock
 node's reference sockets and leave the rest alone.
 
+The slots grow as you fill them. A new picker shows one picture, one video and
+one audio slot. Choose something for a slot and the next slot of that kind
+appears; clear the last one and the spare slots go away again. The first-frame
+switch only shows once a video is chosen. Only the drawing changes. Every slot
+is still on the node, in the same order, and still saved, so older workflows,
+the API and Latent read the node exactly as before. Latent's form grows the
+same way.
+
 It does not condition anything and it does not replace the stock node: it loads
 files and hands them over, which is the whole job.
 

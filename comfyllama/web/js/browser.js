@@ -1,6 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { keepOutOfWorkflow, repairNullsOnConfigure } from "./workflowWidgets.js";
+import { keepOutOfWorkflow, repairNullsOnConfigure, showWidget } from "./workflowWidgets.js";
+import { browseLabel, fitReferenceSlots, growsSlots } from "./referenceSlots.js";
 
 /**
  * A file browser for choosing an input picture.
@@ -498,6 +499,7 @@ app.registerExtension({
 		const widgets = browsableWidgets(nodeData);
 		const names = Object.keys(widgets);
 		if (names.length === 0) return;
+		const grows = growsSlots(names);
 
 		const onNodeCreated = nodeType.prototype.onNodeCreated;
 		nodeType.prototype.onNodeCreated = function () {
@@ -511,18 +513,54 @@ app.registerExtension({
 			 * this node exists to remove.
 			 */
 			for (const name of names) {
-				const label = names.length === 1 ? "Browse…" : `Browse ${name}…`;
+				const label = names.length === 1 ? "Browse…" : browseLabel(name);
 				keepOutOfWorkflow(
 					this.addWidget("button", label, null, () =>
 						openBrowser(this, name, widgets[name]),
 					),
 				);
 			}
+			if (grows) {
+				const node = this;
+				// Choosing, clearing or typing a path all end in the callback.
+				for (const name of names) {
+					const widget = widgetByName(this, name);
+					if (!widget) continue;
+					const callback = widget.callback;
+					widget.callback = function () {
+						const result = callback?.apply(this, arguments);
+						fitReferenceSlots(node, showWidget);
+						return result;
+					};
+				}
+				fitReferenceSlots(this, showWidget);
+			}
 		};
 
 		// Workflows saved while the buttons still were part of them carry a
 		// null per button, which the `use_*` switches added after them load.
 		repairNullsOnConfigure(nodeType, nodeData);
+
+		/*
+		 * Show only the slots in use, plus one empty slot of each kind.
+		 *
+		 * Refitted after a workflow loads, because the paths arrive after the
+		 * node is made, and when a wire goes into or out of a slot's socket.
+		 */
+		if (grows) {
+			const onConfigure = nodeType.prototype.onConfigure;
+			nodeType.prototype.onConfigure = function () {
+				const result = onConfigure?.apply(this, arguments);
+				fitReferenceSlots(this, showWidget);
+				return result;
+			};
+			const onConnectionsChange = nodeType.prototype.onConnectionsChange;
+			nodeType.prototype.onConnectionsChange = function () {
+				const result = onConnectionsChange?.apply(this, arguments);
+				fitReferenceSlots(this, showWidget);
+				return result;
+			};
+		}
 
 		/*
 		 * Double-clicking the node opens it too.

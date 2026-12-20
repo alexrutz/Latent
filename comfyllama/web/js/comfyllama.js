@@ -1,7 +1,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 import { ComfyWidgets } from "../../scripts/widgets.js";
-import { keepOutOfWorkflow, repairNullsOnConfigure } from "./workflowWidgets.js";
+import { keepOutOfWorkflow, repairNullsOnConfigure, showWidget } from "./workflowWidgets.js";
 import { anyImageLinked, fitImageInputs, growsImages, imageNumber } from "./imageInputs.js";
 import { repairAppModeIds } from "./appModeIds.js";
 
@@ -344,41 +344,8 @@ function addModelPicker(nodeType) {
 // from whatever the slots were renamed to.
 const MAX_PRESET_SLOTS = 6;
 const PASSTHROUGH = "passthrough";
-const HIDDEN_TYPE = "comfyllama-hidden";
-
 function widgetByName(node, name) {
 	return node.widgets?.find((w) => w.name === name);
-}
-
-function showWidget(widget, visible) {
-	if (!widget) {
-		return;
-	}
-	// Newer frontends honour `hidden` on their own; the type swap covers the
-	// older ones that draw every widget unconditionally.
-	widget.hidden = !visible;
-	if (!visible) {
-		if (widget.type !== HIDDEN_TYPE) {
-			widget.originalType = widget.type;
-			widget.originalComputeSize = widget.computeSize;
-			widget.type = HIDDEN_TYPE;
-			widget.computeSize = () => [0, -4];
-			// Keep the value reachable for "export (API)": a frontend that
-			// does not recognise the swapped type may otherwise drop it. The
-			// node declares these inputs optional too, so a dropped value is
-			// survivable either way.
-			widget.serializeValue = () => widget.value;
-		}
-		if (widget.inputEl) {
-			widget.inputEl.style.display = "none";
-		}
-	} else if (widget.type === HIDDEN_TYPE) {
-		widget.type = widget.originalType;
-		widget.computeSize = widget.originalComputeSize;
-		if (widget.inputEl) {
-			widget.inputEl.style.display = "";
-		}
-	}
 }
 
 function presetNames(node, slotCount) {

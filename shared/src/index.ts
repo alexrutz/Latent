@@ -36,3 +36,4 @@ export * from './script.js';
 export * from './videoCut.js';
 export * from './duplicates.js';
 export * from './modules.js';
+export * from './referenceSlots.js';

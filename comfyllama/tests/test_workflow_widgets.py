@@ -51,6 +51,21 @@ class TestButtonsStayOutOfTheWorkflow(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn("ok", completed.stdout)
 
+    @unittest.skipUnless(shutil.which("node"), "needs Node.js")
+    def test_reference_slots_grow_one_spare_per_kind(self):
+        script = ROOT / "tests" / "js" / "reference_slots.mjs"
+        completed = subprocess.run(
+            ["node", str(script)], capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn("ok", completed.stdout)
+
+    def test_the_picker_refits_when_it_changes(self):
+        source = (WEB / "browser.js").read_text(encoding="utf-8")
+        for hook in ("onConfigure", "onConnectionsChange", "widget.callback"):
+            self.assertIn(hook, source)
+        self.assertIn("fitReferenceSlots(", source)
+
 
 class TestAppModeAfterSaveAs(unittest.TestCase):
     """A workflow saved as a copy keeps App Mode inputs under its old id.

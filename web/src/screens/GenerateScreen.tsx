@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   applyBypass,
   applyPresetChat,
+  fitReferenceSlots,
   batchLength,
   bypassFieldId,
   bypassGroup,
@@ -459,7 +460,10 @@ function GenerateForm({
    * below it is supposed to reflect.
    */
   const schema = useMemo(
-    () => (detail ? applyPresetChat(detail.schema, values) : null),
+    () =>
+      // The reference picker's empty slots past the next one are left off too,
+      // and come back as the slots before them are filled.
+      detail ? fitReferenceSlots(applyPresetChat(detail.schema, values), values) : null,
     [detail, values],
   );
 
