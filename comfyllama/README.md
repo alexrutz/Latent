@@ -348,7 +348,11 @@ So a reference-to-video graph is the Director plus **MiniMax H3 Reference to
 Video (Slots)**: `references` into `references`, `prompt` into `prompt`, and
 `width`, `height` and `length` into theirs. The Slots node puts each reference
 back in the slot it came from, so its switches and tags work as before. A
-slot that has its own wire keeps it.
+slot that has its own wire keeps it, and the bundled reference meant for it
+moves up to the next free slot of its kind. So a Continue-mode motion
+reference wired into `video_1` stays `<Video 1>`, and your chosen clips follow
+it as `<Video 2>` and `<Video 3>`. With no picture or video reference at all,
+the Slots node makes the video from the prompt alone, as the stock node does.
 
 The editor only shows what is in use. Slots grow as you fill them, as on the
 picker, and the LLM's settings hide while `use_llm` is off. Latent's form does

@@ -176,19 +176,32 @@ class MiniMaxH3ReferencesFlat:
 
         Each goes to the slot it came from, which the bundle records; an
         older bundle without that number fills the slots of its kind in
-        order. A slot that has its own wire keeps it.
+        order. A slot that has its own wire keeps it, and the bundled
+        reference meant for it moves up to the next free slot of its kind —
+        so a motion reference wired into video 1 stays <Video 1> and the
+        bundle's clips follow it, as they would on the stock node. One that
+        finds no free slot is left out, and the log says so.
         """
+        most = {"image": MAX_IMAGES, "video": MAX_VIDEOS, "audio": MAX_AUDIOS}
         filled: Dict[str, Any] = {}
-        counts = {"image": 0, "video": 0, "audio": 0}
+        counts = {kind: 0 for kind in most}
+        taken = {name for name, value in kwargs.items() if value is not None}
         for reference in kwargs.get("references") or []:
             kind = reference.get("kind")
-            if kind not in counts or reference.get("value") is None:
+            if kind not in most or reference.get("value") is None:
                 continue
             counts[kind] += 1
             index = int(reference.get("slot") or counts[kind])
-            name = f"{kind}_{index}"
-            if kwargs.get(name) is not None:
+            while index <= most[kind] and (
+                    f"{kind}_{index}" in taken
+                    or (kind == "video" and f"video_{index}_audio" in taken)):
+                index += 1
+            if index > most[kind]:
+                print(f"[comfyllama] MiniMax H3 references: no free {kind} slot "
+                      f"for {reference.get('label', 'a reference')}; left out")
                 continue
+            name = f"{kind}_{index}"
+            taken.add(name)
             filled[name] = reference["value"]
             if kind == "video" and reference.get("audio") is not None:
                 filled[f"video_{index}_audio"] = reference["audio"]
@@ -269,11 +282,11 @@ class MiniMaxH3ReferencesFlat:
         arrangement = plan(slots, prompt)
 
         if not arrangement.by_kind("image") and not arrangement.by_kind("video"):
-            # Upstream would run and quietly produce an unconditioned video.
-            raise SlotError(
-                "No picture or video reference is switched on. MiniMax H3 needs at "
-                "least one of those — reference audio on its own is not enough."
-            )
+            # Text-to-video: upstream runs without references, and so does
+            # this. Said in the log, because a reference expected and missing
+            # looks the same from the outside.
+            print("[comfyllama] MiniMax H3 references: no picture or video "
+                  "reference — making the video from the prompt alone")
 
         images, videos, video_audios, audios = reference_groups(slots)
 

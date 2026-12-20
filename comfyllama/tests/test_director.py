@@ -221,6 +221,36 @@ class TestTheSlotsNodeTakesTheBundle(unittest.TestCase):
         self.assertEqual(filled, {"image_3": "pic", "video_1": "clip",
                                   "video_1_audio": "sound", "audio_1": "song"})
 
+    def test_a_wired_slot_moves_the_bundled_reference_up(self):
+        """Continue mode: the motion tail is video 1, the chosen clips follow."""
+        from comfyllama.nodes.minimax_ref import MiniMaxH3ReferencesFlat
+
+        filled = MiniMaxH3ReferencesFlat._from_bundle({
+            "video_1": "tail", "video_1_audio": "tail sound",
+            "references": [{"kind": "video", "slot": 1, "value": "mine", "audio": "my sound"},
+                           {"kind": "video", "slot": 2, "value": "second"}],
+        })
+        self.assertEqual(filled, {"video_2": "mine", "video_2_audio": "my sound",
+                                  "video_3": "second"})
+
+    def test_a_reference_with_no_free_slot_is_left_out(self):
+        from comfyllama.nodes.minimax_ref import MiniMaxH3ReferencesFlat
+
+        filled = MiniMaxH3ReferencesFlat._from_bundle({
+            "audio_1": "a", "audio_2": "b", "audio_3": "c",
+            "references": [{"kind": "audio", "slot": 1, "value": "mine"}],
+        })
+        self.assertEqual(filled, {})
+
+    def test_a_slot_wired_but_empty_takes_the_bundle(self):
+        """Normal mode: the motion-reference switch hands out nothing."""
+        from comfyllama.nodes.minimax_ref import MiniMaxH3ReferencesFlat
+
+        filled = MiniMaxH3ReferencesFlat._from_bundle({
+            "video_1": None, "references": [{"kind": "video", "slot": 1, "value": "mine"}],
+        })
+        self.assertEqual(filled, {"video_1": "mine"})
+
     def test_a_slot_with_its_own_wire_keeps_it(self):
         from comfyllama.nodes.minimax_ref import MiniMaxH3ReferencesFlat
 
