@@ -36,7 +36,7 @@ STOCK_H3 = "MiniMaxH3ReferenceToVideo"
 SLOTS = "MiniMaxH3ReferencesFlat"
 STARTING_IMAGE = "MiniMaxH3StartingImage"
 PREVIEW_TEXT = "LlamaCppPreviewText"
-PICKERS = {"MiniMaxH3ReferencePicker", "MiniMaxH3ReferencePickerCompact"}
+PICKERS = {"MiniMaxH3ReferencePicker"}
 LLM_NODES = {"LlamaServerLLM"}
 
 #: Nodes that only bring in a file the user chose.

@@ -31,7 +31,6 @@ const THUMB = "/comfyllama/browse/thumb";
 const BROWSER_NODES = new Set([
 	"LoadImageFromFolder",
 	"MiniMaxH3ReferencePicker",
-	"MiniMaxH3ReferencePickerCompact",
 	"MediaDirector",
 	"MediaDirectorSplit",
 ]);

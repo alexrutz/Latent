@@ -84,19 +84,3 @@ describe('reference picker slots that grow as they are filled', () => {
     expect(fitReferenceSlots(schema, {})).toBe(schema);
   });
 });
-
-describe('the compact reference picker', () => {
-  it('has the same browsing slots, growing the same way', () => {
-    const workflow = picker();
-    workflow['1']!.class_type = 'MiniMaxH3ReferencePickerCompact';
-    const schema = buildParamSchema(workflow, objectInfoFixture);
-    expect(schema.fields.find((field) => field.id === '1.video_1')?.role).toBe('folder_image');
-    const shown = fitReferenceSlots(schema, { '1.picture_1': 'input/a.png' })
-      .fields.filter(
-        (field) => !field.hidden && /^(picture|video|audio)_\d+$/.test(field.inputName),
-      )
-      .map((field) => field.inputName)
-      .sort();
-    expect(shown).toEqual(['audio_1', 'picture_1', 'picture_2', 'video_1']);
-  });
-});

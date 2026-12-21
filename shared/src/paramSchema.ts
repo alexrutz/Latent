@@ -228,7 +228,6 @@ const FOLDER_IMAGE_CLASS = 'LoadImageFromFolder';
 /** Nodes with the picker's slots: the picker, and the Media Director built on it. */
 const REFERENCE_PICKER_CLASSES = new Set([
   'MiniMaxH3ReferencePicker',
-  'MiniMaxH3ReferencePickerCompact',
   'MediaDirector',
   'MediaDirectorSplit',
 ]);

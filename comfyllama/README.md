@@ -52,7 +52,6 @@ These have nothing to do with llama.cpp and work on their own.
 | **Load Image (Folder Browser)** | An image input with a file browser behind it: subfolders, thumbnails, a search box and sorting, over the folders the server allows. See [Browsing folders](#browsing-folders). |
 | **Media Director (references, prompt and size)** | The Reference Picker, the LLM all-in-one and the aspect-ratio latent as one node: pick references from folders, let an LLM write the prompt from your idea and them, and get the latent, width, height and length. See [The Media Director](#the-media-director). |
 | **MiniMax H3 Reference Picker** | Fifteen reference slots — nine pictures, three videos, three audio — each picked with the folder browser, each with a switch, each on its own output, for wiring into the stock MiniMax H3 node. See [Picking reference material](#picking-reference-material). |
-| **MiniMax H3 Reference Picker (compact)** | The picker's slots with two outputs instead of nineteen: `references`, for the Slots node or a chat node, and `starting_image` (picture 1, or the first video's first frame). See [Picking reference material](#picking-reference-material). |
 | **Reference Video Duration (MiniMax H3)** | How long a clip from the picker is — whole seconds for the API node's `duration`, a frame count for the native node's `length`, and the exact figures. See [How long a reference clip is](#how-long-a-reference-clip-is). |
 | **Starting Image (MiniMax H3)** | The starting frame as a node of its own: passes the picker's `picture_1` on to the starting-frame chain, and is the one node to bypass for a video with no starting frame. Wire an rgthree Relay to watch it so the AddGuide nodes follow. |
 | **Scale Video (frame by frame)** | A smaller (or larger) copy of a video, decoded, scaled and encoded one frame at a time, so a long clip never has to fit in memory as ComfyUI's Get Video Components → Image Scale route needs. Follows a Trim Video in front of it (only that stretch is read), turns a clip filmed on its side upright, keeps the sound, writes H.264 + AAC. Latent's Cut screen uses it to export smaller clips. |
@@ -212,13 +211,6 @@ same way.
 
 It does not condition anything and it does not replace the stock node: it loads
 files and hands them over, which is the whole job.
-
-**MiniMax H3 Reference Picker (compact)** has the same slots with two outputs:
-`references` and `starting_image`. Wire `references` into the Slots node's
-`references` input, which puts each reference back in its own slot. It is a
-separate node rather than a setting on the picker, because ComfyUI sends each
-wire by the position of its output: an output cannot be hidden or dropped
-without moving every saved wire after it.
 
 ### Which node to wire it into
 
