@@ -2836,6 +2836,57 @@ describe('monitor history', () => {
  * and build another one pointed at the same files.
  */
 describe('portable settings files', () => {
+  /*
+   * Reading the files back is for a database that lost them. Doing it again on
+   * every sign-in put a deleted block back: the last one gone, the library
+   * empty, and the file not yet rewritten.
+   */
+  it('does not bring back a block deleted just before somebody signs in', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'latent-state-again-'));
+    const built = await buildApp({
+      comfyUrl: 'http://127.0.0.1:1',
+      dbPath: join(root, 'latent.db'),
+      dataDir: root,
+      stateDir: join(root, 'above'),
+      webDir: join(root, 'no-web'),
+      password: 'state-password',
+      logLevel: 'silent',
+    });
+    await built.app.listen({ port: 0, host: '127.0.0.1' });
+    const address = built.app.server.address();
+    if (!address || typeof address === 'string') throw new Error('No port');
+    const url = `http://127.0.0.1:${address.port}`;
+    const signIn = async () => {
+      const response = await fetch(`${url}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ password: 'state-password' }),
+      });
+      return response.headers.get('set-cookie')?.split(';')[0] ?? '';
+    };
+    try {
+      const cookie = await signIn();
+      const made = await json<{ id: string }>(
+        fetch(`${url}/api/prompt-blocks`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', cookie },
+          body: JSON.stringify({ name: 'Vague mood', category: 'Mood', text: 'nice vibes' }),
+        }),
+      );
+      built.ctx.stateFiles.flush();
+
+      await fetch(`${url}/api/prompt-blocks/${made.id}`, { method: 'DELETE', headers: { cookie } });
+      // Before the mirror has caught up.
+      const again = await signIn();
+      const blocks = await json<unknown[]>(
+        fetch(`${url}/api/prompt-blocks`, { headers: { cookie: again } }),
+      );
+      expect(blocks).toEqual([]);
+    } finally {
+      await built.app.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
   it('writes the arrangement beside the project and reads it back into a fresh install', async () => {
     const root = mkdtempSync(join(tmpdir(), 'latent-state-'));
     const stateDir = join(root, 'above');

@@ -1,10 +1,4 @@
-import {
-  createCipheriv,
-  createDecipheriv,
-  randomBytes,
-  randomUUID,
-  scryptSync,
-} from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID, scryptSync } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { FastifyBaseLogger } from 'fastify';
@@ -104,6 +98,22 @@ export class StateFiles {
    * the next flush catches up.
    */
   unlock(password: string): void {
+    /*
+     * Once per run of the server.
+     *
+     * Reading the files back is for a database that has lost what they hold —
+     * a rebuilt one, a new machine. After the first sign-in the database is
+     * the truth and the files only follow it, a few seconds behind. Reading
+     * them again on every later sign-in is what brought deleted blocks back:
+     * delete the last one, sign in from anywhere before the next flush, and
+     * the library was empty — which is exactly when they are read into it.
+     * Signing in is the same password every time, so the key is too; catching
+     * the files up is all a later one needs.
+     */
+    if (this.key) {
+      this.flush();
+      return;
+    }
     const { salt, key } = this.deriveKey(password);
     this.salt = salt;
     this.key = key;

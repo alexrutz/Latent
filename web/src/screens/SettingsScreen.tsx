@@ -13,6 +13,7 @@ import {
   clearPlacement,
   filterFields,
   hasOwnPlacement,
+  applyOverrides,
   isBypassField,
   isChanged,
   isSizeable,
@@ -1490,9 +1491,48 @@ function FormEditorSheet({ workflowId, onClose }: { workflowId: string; onClose:
   /** Whether there is a general arrangement for this workflow to be ignoring. */
   const arranged = (settings.data?.fieldArrangement?.length ?? 0) > 0;
 
+  /*
+   * One save at a time, and the newest state last.
+   *
+   * Every change used to send the whole arrangement at once, so three quick
+   * edits — the points row's from, to and step — were three requests in flight
+   * together. Whichever the server finished last won, and that was not always
+   * the newest: the editor showed 20 to 50 while the form drew the line an
+   * older request had stored. Now a change waits for the save before it, and
+   * only the latest of the changes made meanwhile is sent. The chain is not
+   * tied to the sheet, so a change made just before "Done" is still saved.
+   */
+  const saving = useRef<{ busy: boolean; next: FieldOverrides | null }>({
+    busy: false,
+    next: null,
+  });
+  const flush = () => {
+    const state = saving.current;
+    if (state.busy || !state.next) return;
+    const overridesToSave = state.next;
+    state.next = null;
+    state.busy = true;
+    update
+      .mutateAsync({ id: workflowId, patch: { overrides: overridesToSave } })
+      .catch(() => {
+        // Shown by the mutation's own error state; the next change tries again.
+      })
+      .finally(() => {
+        state.busy = false;
+        /*
+         * Caught up: what the server holds is the arrangement again, so the
+         * editor goes back to showing that. A layout applied from the list
+         * below changes it without going through here, and a draft kept past
+         * this point would hide it.
+         */
+        if (!state.next) setDraft(null);
+        flush();
+      });
+  };
   const write = (next: FieldOverrides) => {
     setDraft(next);
-    update.mutate({ id: workflowId, patch: { overrides: next } });
+    saving.current.next = next;
+    flush();
   };
 
   const patch = (fieldId: string, change: Partial<FieldOverrides[string]>) =>
@@ -1511,11 +1551,20 @@ function FormEditorSheet({ workflowId, onClose }: { workflowId: string; onClose:
   /** `null` until somebody chooses: full rows for a small form, short ones for a big one. */
   const [details, setDetails] = useState<boolean | null>(null);
 
-  // Bypass switches are set on the workflow view, never placed here.
-  const editable = useMemo(
-    () => (detail?.schema.fields ?? []).filter((field) => !isBypassField(field)),
-    [detail],
-  );
+  /*
+   * The rows show the arrangement as it is being edited, not as it was last
+   * saved. The server answers each save with the form as it stood then, and
+   * a row built from that answer handed it back with the next change: set
+   * "to", then "step" before the save of "to" had come back, and the step was
+   * saved alongside the old "to".
+   */
+  const editable = useMemo(() => {
+    const schema = detail?.schema;
+    if (!schema) return [];
+    const current = draft ? applyOverrides(schema, draft) : schema;
+    // Bypass switches are set on the workflow view, never placed here.
+    return current.fields.filter((field) => !isBypassField(field));
+  }, [detail, draft]);
   /** Arranged in ComfyUI's App Mode: some dials were chosen there. */
   const appMode = editable.some((field) => field.pinned !== undefined);
   const shown = filterFields(editable, overrides, { query, filter });

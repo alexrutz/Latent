@@ -219,6 +219,7 @@ export function ChatScreen() {
   // Idempotent: opens what was last in use, or starts one, and does nothing at
   // all on the many mounts after the first. Nothing is aborted on the way out —
   // that is the point.
+  useEffect(() => store().follow(), [store]);
   useEffect(() => {
     void store().open();
   }, [store]);

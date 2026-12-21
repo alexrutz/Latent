@@ -107,6 +107,15 @@ interface ChatStore {
 
   /** A render is on screen, which is what releases the turn that judges it. */
   notePictureShown: (generationId: string) => void;
+  /**
+   * The chat is on screen. Returns what to call when it leaves.
+   *
+   * Only while it is does this listen. The server counts a listener as
+   * somebody watching, and waits for each render to be drawn before the model
+   * judges it; on another screen nothing draws it, and a wandering run sat out
+   * the full wait on every picture.
+   */
+  follow: () => () => void;
 
   minimizeCall: () => void;
   restoreCall: () => void;
@@ -144,10 +153,16 @@ export const useChatStore = create<ChatStore>((set, get) => {
     }, 60);
   };
 
+  /** How many chat screens are mounted: a wide layout can show two at once. */
+  let onScreen = 0;
+
   const watch = (chatId: string) => {
     if (watching === chatId && events) return;
     events?.close();
+    events = null;
     watching = chatId;
+    // Remembered for when it comes back; nothing is opened while it is away.
+    if (onScreen === 0) return;
     events = new EventSource(`/api/chat/conversations/${chatId}/events`);
 
     events.onmessage = (frame) => {
@@ -226,10 +241,7 @@ export const useChatStore = create<ChatStore>((set, get) => {
   };
 
   /** The proposal `run.awaiting` names, found in the transcript we now hold. */
-  const findPending = (
-    chat: ChatConversationDetail | null,
-    run: ChatRun,
-  ): PendingCall | null => {
+  const findPending = (chat: ChatConversationDetail | null, run: ChatRun): PendingCall | null => {
     if (!run.awaiting || !chat) return null;
     const message = chat.messages.find((candidate) => candidate.id === run.awaiting);
     return message?.toolCall ? { messageId: message.id, call: message.toolCall } : null;
@@ -466,6 +478,18 @@ export const useChatStore = create<ChatStore>((set, get) => {
       const chat = get().chat;
       if (!chat) return;
       void api.notePictureShown(chat.id, generationId).catch(() => undefined);
+    },
+
+    follow: () => {
+      onScreen += 1;
+      // Back on screen: listen again, which opens with a sync of the present.
+      if (onScreen === 1 && watching) watch(watching);
+      return () => {
+        onScreen -= 1;
+        if (onScreen > 0) return;
+        events?.close();
+        events = null;
+      };
     },
 
     /*

@@ -227,7 +227,15 @@ export function useUpdateWorkflow() {
   return useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) =>
       api.updateWorkflow(id, patch),
-    onSuccess: (detail) => {
+    /*
+     * A read of this workflow already on its way is older than the answer to
+     * this write, and would land after it. Opening the form straight after
+     * editing it is exactly that: the screen asks for the workflow while the
+     * last change is still being saved, and its answer — without that change —
+     * used to replace the saved one.
+     */
+    onSuccess: async (detail) => {
+      await client.cancelQueries({ queryKey: queryKeys.workflow(detail.id) });
       client.setQueryData(queryKeys.workflow(detail.id), detail);
       void client.invalidateQueries({ queryKey: queryKeys.workflows });
     },
@@ -236,13 +244,28 @@ export function useUpdateWorkflow() {
 
 /** Endless generation: the settings the next run will use. */
 export function useEndless() {
-  return useQuery({
+  const client = useQueryClient();
+  const query = useQuery({
     queryKey: ['endless'] as const,
     queryFn: api.endless,
     // The runner stops itself on a repeated failure, and the button has to say
     // so without the user reloading.
     refetchInterval: 10_000,
   });
+  /*
+   * Asked again whenever a run starts or ends while it is on.
+   *
+   * Each round moves the picture lists on, and the slot shows where it is up
+   * to ("2/2"). Left to the ten-second poll, the slot lagged a run or two
+   * behind the pictures arriving, and said a picture was next that had
+   * already been used.
+   */
+  const promptId = useLiveStore((state) => state.live.job?.promptId);
+  const enabled = query.data?.enabled ?? false;
+  useEffect(() => {
+    if (enabled) void client.invalidateQueries({ queryKey: ['endless'] });
+  }, [promptId, enabled, client]);
+  return query;
 }
 
 export function useSetEndless() {
