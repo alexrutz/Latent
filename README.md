@@ -3343,7 +3343,8 @@ the login screen itself has a test of its own.
 not) and runs only the areas those files reach; anything it cannot place,
 shared code included, runs the whole suite. `-- --list` says what it would run,
 and a different base goes first: `npm run e2e:changed -- HEAD~3`. It is for the
-loop while working; the whole suite is still what to run before pushing.
+loop while working and before a push; run the whole suite every so often, and
+after any change that `e2e:changed` answers with the whole suite anyway.
 
 ### Layout
 
