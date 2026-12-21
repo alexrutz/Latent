@@ -41,12 +41,12 @@ def bundle(pictures: Sequence[Any], videos: Sequence[Any], soundtracks: Sequence
     names = names or {}
     slots: List[Slot] = []
     for index, value in enumerate(pictures, start=1):
-        slots.append(Slot("image", index, True, "", value))
+        slots.append(Slot("image", index, value))
     for index, value in enumerate(videos, start=1):
         audio = soundtracks[index - 1] if index - 1 < len(soundtracks) else None
-        slots.append(Slot("video", index, True, "", value, audio))
+        slots.append(Slot("video", index, value, audio))
     for index, value in enumerate(audios, start=1):
-        slots.append(Slot("audio", index, True, "", value))
+        slots.append(Slot("audio", index, value))
 
     out: List[Dict[str, Any]] = []
     for placement in _ordinals(slots):
@@ -54,9 +54,6 @@ def bundle(pictures: Sequence[Any], videos: Sequence[Any], soundtracks: Sequence
         key = {"image": "picture", "video": "video", "audio": "audio"}[slot.kind]
         entry: Dict[str, Any] = {
             "kind": slot.kind,
-            # Which slot of its kind it came from, so a node with a slot per
-            # reference can put it back in the same place.
-            "slot": slot.index,
             "label": placement.label,
             "name": _display_name(names.get(f"{key}_{slot.index}", "")),
             "value": slot.value,

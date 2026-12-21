@@ -601,57 +601,6 @@ export const editWithReference: ApiWorkflow = {
 };
 
 /**
- * MiniMax H3 reference-to-video, with three of its nine picture slots wired.
- *
- * Slot 1 holds a picture and is on, slot 2 holds one and is switched off, slot 3
- * has nothing wired at all — the three states `idleReferenceSlot` has to tell
- * apart. The video and audio slots are left empty, which is the ordinary case.
- */
-export const minimaxReferences: ApiWorkflow = {
-  '1': { class_type: 'LoadImage', inputs: { image: 'woman.png' } },
-  '2': { class_type: 'LoadImage', inputs: { image: 'jacket.png' } },
-  '3': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: 'minimax-h3-Q4_K_M.gguf' } },
-  '4': {
-    class_type: 'MiniMaxH3ReferencesFlat',
-    inputs: {
-      clip: ['3', 1],
-      vae: ['3', 2],
-      audio_vae: ['3', 2],
-      prompt: '@woman walks past the camera',
-      width: 1344,
-      height: 768,
-      length: 124,
-      ref_image_size: 'match',
-      image_1: ['1', 0],
-      image_1_on: true,
-      image_1_tag: 'woman',
-      image_2: ['2', 0],
-      image_2_on: false,
-      image_2_tag: 'jacket',
-      image_3_on: true,
-      image_3_tag: '',
-    },
-  },
-  '5': {
-    class_type: 'KSampler',
-    inputs: {
-      seed: 7,
-      steps: 20,
-      cfg: 5,
-      sampler_name: 'euler',
-      scheduler: 'normal',
-      denoise: 1,
-      model: ['3', 0],
-      positive: ['4', 0],
-      negative: ['4', 0],
-      latent_image: ['4', 1],
-    },
-  },
-  '6': { class_type: 'VAEDecode', inputs: { samples: ['5', 0], vae: ['3', 2] } },
-  '7': { class_type: 'SaveImage', inputs: { filename_prefix: 'minimax', images: ['6', 0] } },
-};
-
-/**
  * comfyllama's folder browser feeding an img2img graph.
  *
  * Its `image` holds `output/monday/render.png` — a path into a folder on the
@@ -704,102 +653,7 @@ export const minimaxReferencePicker: ApiWorkflow = {
   },
 };
 
-/**
- * comfyllama's Media Director feeding an SD1.5 graph: its prompt into the text
- * encoder and its latent into the sampler, every slot empty and the LLM off.
- */
-export const mediaDirector: ApiWorkflow = {
-  '1': {
-    class_type: 'MediaDirector',
-    inputs: {
-      prompt: 'a fox at dawn',
-      use_llm: false,
-      picture_1: '',
-      use_picture_1: true,
-      picture_2: '',
-      use_picture_2: true,
-      picture_3: '',
-      use_picture_3: true,
-      picture_4: '',
-      use_picture_4: true,
-      picture_5: '',
-      use_picture_5: true,
-      picture_6: '',
-      use_picture_6: true,
-      picture_7: '',
-      use_picture_7: true,
-      picture_8: '',
-      use_picture_8: true,
-      picture_9: '',
-      use_picture_9: true,
-      video_1: '',
-      use_video_1: true,
-      video_2: '',
-      use_video_2: true,
-      video_3: '',
-      use_video_3: true,
-      audio_1: '',
-      use_audio_1: true,
-      audio_2: '',
-      use_audio_2: true,
-      audio_3: '',
-      use_audio_3: true,
-      first_frame_as_picture: true,
-      video_fps: 24,
-      video_seconds: 15,
-      size_from: 'aspect ratio',
-      aspect_ratio: '16:9',
-      megapixels: 1.0,
-      divisible_by: 32,
-      latent_format: 'SD1.5 / SDXL (4 channels)',
-      length_from: 'as set',
-      length: 124,
-      frame_rate: 24.0,
-      system: 'Write the prompt.',
-      base_url: 'http://127.0.0.1:8080',
-      model: 'auto',
-      thinking: 'auto',
-      max_tokens: 1024,
-      temperature: 0.7,
-      top_p: 0.95,
-      llm_seed: 0,
-      video_mode: 'auto',
-      video_frames: 8,
-      image_max_size: 1024,
-      timeout: 300,
-      auth: 'auto',
-      api_key: '',
-      username: '',
-      password: '',
-    },
-  },
-  '3': {
-    class_type: 'KSampler',
-    inputs: {
-      seed: 42,
-      steps: 20,
-      cfg: 7,
-      sampler_name: 'euler',
-      scheduler: 'normal',
-      denoise: 1,
-      model: ['4', 0],
-      positive: ['6', 0],
-      negative: ['7', 0],
-      latent_image: ['1', 4],
-    },
-  },
-  '4': {
-    class_type: 'CheckpointLoaderSimple',
-    inputs: { ckpt_name: 'v1-5-pruned-emaonly.safetensors' },
-  },
-  '6': { class_type: 'CLIPTextEncode', inputs: { text: ['1', 0], clip: ['4', 1] } },
-  '7': { class_type: 'CLIPTextEncode', inputs: { text: 'blurry', clip: ['4', 1] } },
-  '8': { class_type: 'VAEDecode', inputs: { samples: ['3', 0], vae: ['4', 2] } },
-  '9': { class_type: 'SaveImage', inputs: { filename_prefix: 'director', images: ['8', 0] } },
-};
-
 export const workflowFixtures = {
-  mediaDirector,
   sd15Txt2Img,
   sdxlBaseRefiner,
   img2img,
@@ -814,7 +668,6 @@ export const workflowFixtures = {
   videoCombine,
   minimaxMusic,
   qwenSpeech,
-  minimaxReferences,
   loadImageFromFolder,
   minimaxReferencePicker,
 };

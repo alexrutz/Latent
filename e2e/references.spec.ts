@@ -1,6 +1,5 @@
 import {
   loadImageFromFolder,
-  mediaDirector,
   minimaxReferencePicker,
   sd15Txt2Img,
 } from '../shared/src/fixtures/workflows.js';
@@ -166,39 +165,6 @@ test.describe('reference slots that grow', () => {
     await expect(slots).toHaveCount(4);
     await expect(slots.filter({ hasText: 'Picture 3' })).toHaveCount(0);
     await page.screenshot({ path: 'test-results/120-growing-slots.png' });
-  });
-});
-
-/**
- * comfyllama's Media Director: references, prompt and size in one node.
- *
- * Its idea is the prompt on the form, its slots grow like the picker's, and
- * the LLM's settings stay out of the way while the LLM is off.
- */
-test.describe('the Media Director', () => {
-  test.beforeEach(async () => {
-    await resetState();
-    await withApi((ctx) =>
-      ctx.post('/api/workflows', { data: { name: 'Director', graph: mediaDirector } }),
-    );
-  });
-
-  test('shows its idea as the prompt, one slot per kind, and runs', async ({ page }) => {
-    await open(page, '/');
-    await expect(page.getByText('a fox at dawn')).toBeVisible();
-    const slots = page.getByTestId('image-drop');
-    await expect(slots).toHaveCount(3);
-    await expect(slots.filter({ hasText: 'Picture 1' })).toBeVisible();
-
-    await page.getByRole('button', { name: 'Advanced' }).click();
-    const advanced = page.getByRole('dialog', { name: 'Advanced' });
-    await expect(advanced.getByRole('button', { name: /^Use LLM Off/ })).toBeVisible();
-    await expect(advanced.getByText('System', { exact: true })).toHaveCount(0);
-    await expect(advanced.getByText('Temperature', { exact: true })).toHaveCount(0);
-    await page.keyboard.press('Escape');
-
-    await page.getByRole('button', { name: /^Generate/ }).click();
-    await expect(page.getByRole('button', { name: /Queued/ })).toBeVisible();
   });
 });
 

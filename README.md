@@ -2902,25 +2902,12 @@ the slider and its six bounds are inert, so those go. The switch between them is
 never hidden. The slider still works from a phone — the node does the same
 arithmetic when it runs, so it does not depend on the extension being loaded.
 
-**MiniMax H3 Reference to Video (Slots)** exists because the stock
-`MiniMaxH3ReferenceToVideo` cannot be driven from Latent at all. Its reference
-slots are *autogrow* inputs, which have no representation in an API-format
-prompt: sent nested they are accepted and silently ignored, sent flat they raise
-a `TypeError`, and the upstream issue was closed as not planned. Latent submits
-API format, so the stock node would produce a video that ignores every reference
-and report nothing wrong. The comfyllama node takes the same references through
-ordinary fixed inputs and calls upstream's own `execute`, so nothing about the
-conditioning is reimplemented — only how the references arrive.
-
-Its forty-eight optional inputs are a slot each, and what keeps the form short
-is that a saved workflow only carries the widgets it was saved with — the slots
-you never touched never reach it.
-
-**MiniMax H3 Reference Picker** is the other half: one node holding all fifteen
-references — nine pictures, three videos with their soundtracks, three sounds —
-each a path you pick with the folder browser, each with its own output to wire
-into the node above. The alternative is a loader node per reference, fifteen of
-them trailing wires across the canvas before any of the interesting settings.
+**MiniMax H3 Reference Picker** is one node holding all fifteen references —
+nine pictures, three videos with their soundtracks, three sounds — each a path
+you pick with the folder browser, each with its own output to wire into
+ComfyUI's own **MiniMax H3 Reference to Video** node. The alternative is a
+loader node per reference, fifteen of them trailing wires across the canvas
+before any of the interesting settings.
 
 Each slot is named for what it is and which one it is — **Picture 1**, **Video
 2**, **Audio 3** — and the browser behind it is filtered to what that slot can

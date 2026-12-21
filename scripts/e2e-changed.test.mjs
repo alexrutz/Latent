@@ -16,7 +16,7 @@ describe('e2e:changed', () => {
   });
 
   it('runs nothing for docs and the ComfyUI nodes', () => {
-    expect(areasFor(['README.md', 'comfyllama/comfyllama/nodes/director.py'])).toEqual({
+    expect(areasFor(['README.md', 'comfyllama/comfyllama/nodes/refpicker.py'])).toEqual({
       all: false,
       areas: [],
     });

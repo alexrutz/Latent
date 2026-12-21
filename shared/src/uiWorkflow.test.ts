@@ -36,6 +36,64 @@ describe('uiToApiWorkflow', () => {
   });
 
   /*
+   * ComfyUI's stock MiniMax H3 node takes its references through autogrow
+   * sockets, named `ref_images.ref_image_0` on the canvas. ComfyUI unpacks
+   * exactly that spelling from an API prompt, so the name has to come through
+   * as it is, gaps and all — and nesting it loses the reference in silence.
+   */
+  it('keeps the names of references wired into autogrow sockets', () => {
+    const autogrow = (type: string, prefix: string) => [
+      'COMFY_AUTOGROW_V3',
+      { template: { input: { required: { ref: [type, {}] } }, prefix, min: 0, max: 9 } },
+    ];
+    const info = {
+      ...objectInfoFixture,
+      MiniMaxH3ReferenceToVideo: {
+        input: {
+          required: { prompt: ['STRING', { multiline: true }] },
+          optional: {
+            ref_images: autogrow('IMAGE', 'ref_image_'),
+            ref_audios: autogrow('AUDIO', 'ref_audio_'),
+          },
+        },
+        output: ['IMAGE'],
+      },
+    } as unknown as typeof objectInfoFixture;
+    const graph = {
+      nodes: [
+        { id: 1, type: 'LoadImage', inputs: [], widgets_values: ['a.png', 'image'] },
+        {
+          id: 2,
+          type: 'MiniMaxH3ReferenceToVideo',
+          inputs: [
+            { name: 'ref_images.ref_image_0', type: 'IMAGE', link: 1 },
+            { name: 'ref_images.ref_image_1', type: 'IMAGE', link: null },
+            { name: 'ref_images.ref_image_2', type: 'IMAGE', link: 2 },
+            { name: 'ref_audios.ref_audio_0', type: 'AUDIO', link: null },
+          ],
+          widgets_values: ['<Picture 1> meets <Picture 2>'],
+        },
+        {
+          id: 3,
+          type: 'SaveImage',
+          inputs: [{ name: 'images', type: 'IMAGE', link: 3 }],
+          widgets_values: ['h3'],
+        },
+      ],
+      links: [
+        [1, 1, 0, 2, 0, 'IMAGE'],
+        [2, 1, 0, 2, 2, 'IMAGE'],
+        [3, 2, 0, 3, 0, 'IMAGE'],
+      ],
+    } as unknown as UiWorkflow;
+    expect(uiToApiWorkflow(graph, info)['2']?.inputs).toEqual({
+      prompt: '<Picture 1> meets <Picture 2>',
+      'ref_images.ref_image_0': ['1', 0],
+      'ref_images.ref_image_2': ['1', 0],
+    });
+  });
+
+  /*
    * The newer node API writes the seed control's starting mode, not `true`:
    * MiniMax H3's Apply RefMod has `scramble_seed` with
    * `control_after_generate: "fixed"`. Read as no control, every value after

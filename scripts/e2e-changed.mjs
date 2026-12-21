@@ -45,7 +45,7 @@ const RULES = [
   ],
   [/PromptBuilder|BlocksScreen|promptBlocks|AlwaysBlocks/, ['gallery', 'generate']],
   [
-    /Reference|reference|Director|director|FolderImagePicker|InputImagePicker|inputImages|inputLibrary|browse/,
+    /Reference|reference|FolderImagePicker|InputImagePicker|inputImages|inputLibrary|browse/,
     ['references', 'generate'],
   ],
   [/ImageEditor|LoraEditor|ModelsScreen|models|civitai/, ['generate', 'gallery']],

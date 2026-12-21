@@ -417,12 +417,11 @@ class MiniMaxH3VideoDuration:
     `duration` is whole seconds, rounded and kept within `min_duration` and
     `max_duration` — 4 to 15 by default, which is what the MiniMax H3 API node
     accepts (H3 Max takes 5 to 15). `length` is the same span as a frame count
-    for the native node and comfyllama's Slots node: 24 fps, snapped up to the
-    17k+5 grid the model runs on, as upstream snaps it — so 15 seconds is 362,
-    the top of its trained range. `seconds` is exact. `original_seconds` is the
-    file before the picker trimmed it to `video_seconds`. An empty slot gives no
-    clip at all, and then `duration` is `min_duration`, `length` matches it, and
-    the rest are 0.
+    for the native node: 24 fps, snapped up to the 17k+5 grid the model runs on,
+    as upstream snaps it — so 15 seconds is 362, the top of its trained range.
+    `seconds` is exact. `original_seconds` is the file before the picker trimmed
+    it to `video_seconds`. An empty slot gives no clip at all, and then
+    `duration` is `min_duration`, `length` matches it, and the rest are 0.
     """
 
     @classmethod
@@ -458,8 +457,8 @@ class MiniMaxH3VideoDuration:
     CATEGORY = CATEGORY_MINIMAX
     DESCRIPTION = (
         "How long a reference clip from the MiniMax H3 Reference Picker is: whole "
-        "seconds for the API node's duration, a frame count for the native and "
-        "Slots nodes' length, exact seconds, frames, and the file's length "
+        "seconds for the API node's duration, a frame count for the native "
+        "node's length, exact seconds, frames, and the file's length "
         "before it was trimmed."
     )
 

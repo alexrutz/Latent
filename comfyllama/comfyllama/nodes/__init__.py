@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 from .browser import LoadImageFromFolder
-from .director import MediaDirector, MediaDirectorSplit
 from .generation import (LlamaCppChat, LlamaCppComplete, LlamaCppGrammar,
                          LlamaCppSampling, LlamaCppVisionChat)
 from .latent import EmptyLatentByAspectRatio
-from .minimax_ref import MiniMaxH3ReferencesFlat
 from .refpicker import (
     MiniMaxH3ReferencePicker,
     MiniMaxH3StartingImage,
@@ -46,13 +44,10 @@ NODE_CLASS_MAPPINGS = {
     "LlamaServerPresetChat": LlamaServerPresetChat,
     "EmptyLatentByAspectRatio": EmptyLatentByAspectRatio,
     "LoadImageFromFolder": LoadImageFromFolder,
-    "MiniMaxH3ReferencesFlat": MiniMaxH3ReferencesFlat,
     "MiniMaxH3ReferencePicker": MiniMaxH3ReferencePicker,
     "MiniMaxH3VideoDuration": MiniMaxH3VideoDuration,
     "MiniMaxH3StartingImage": MiniMaxH3StartingImage,
     "ComfyllamaScaleVideo": ScaleVideo,
-    "MediaDirector": MediaDirector,
-    "MediaDirectorSplit": MediaDirectorSplit,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -79,13 +74,10 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "LlamaServerPresetChat": "Chat with Prompt Presets (llama-server)",
     "EmptyLatentByAspectRatio": "Empty Latent (Aspect Ratio + Megapixels)",
     "LoadImageFromFolder": "Load Image (Folder Browser)",
-    "MiniMaxH3ReferencesFlat": "MiniMax H3 Reference to Video (Slots)",
     "MiniMaxH3ReferencePicker": "MiniMax H3 Reference Picker",
     "MiniMaxH3VideoDuration": "Reference Video Duration (MiniMax H3)",
     "MiniMaxH3StartingImage": "Starting Image (MiniMax H3)",
     "ComfyllamaScaleVideo": "Scale Video (frame by frame)",
-    "MediaDirector": "Media Director (references, prompt and size)",
-    "MediaDirectorSplit": "Media Director (one output per media)",
 }
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"]

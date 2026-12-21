@@ -4,7 +4,6 @@ import { ComfyWidgets } from "../../scripts/widgets.js";
 import { keepOutOfWorkflow, repairNullsOnConfigure, showWidget } from "./workflowWidgets.js";
 import { anyImageLinked, fitImageInputs, growsImages, imageNumber } from "./imageInputs.js";
 import { repairAppModeIds } from "./appModeIds.js";
-import { DIRECTOR_NODE, DIRECTOR_NODES, FETCH_MODELS, fitDirector } from "./mediaDirector.js";
 
 // Nodes that return {"ui": {"text": [...]}} get a read-only textarea widget so
 // the generated text is visible in the graph without opening the console.
@@ -227,12 +226,9 @@ const CONNECT_NODE = "LlamaServerConnect";
 // The all-in-one node carries its own address and credentials, and only
 // borrows a connect node's when one is wired to its `server` input.
 const ALL_IN_ONE_NODE = "LlamaServerLLM";
-// Nodes that carry their own address, like the all-in-one.
-const OWN_ADDRESS_NODES = new Set([ALL_IN_ONE_NODE, ...DIRECTOR_NODES]);
 const MODEL_PICKER_NODES = new Set([
 	CONNECT_NODE,
 	ALL_IN_ONE_NODE,
-	...DIRECTOR_NODES,
 	"LlamaServerChat",
 	"LlamaServerVisionChat",
 	"LlamaServerComplete",
@@ -251,7 +247,7 @@ function findConnectNode(node) {
 		return node;
 	}
 	const slot = node.inputs?.findIndex((input) => input.name === "server");
-	if (OWN_ADDRESS_NODES.has(node.type) && (slot === undefined || slot < 0 || node.inputs[slot].link == null)) {
+	if (node.type === ALL_IN_ONE_NODE && (slot === undefined || slot < 0 || node.inputs[slot].link == null)) {
 		return node;
 	}
 	if (slot === undefined || slot < 0) {
@@ -334,7 +330,7 @@ function addModelPicker(nodeType) {
 		keepOutOfWorkflow(
 			this.addWidget(
 				"button",
-				FETCH_MODELS,
+				"⟳ fetch models",
 				null,
 				(_value, _widget, node, _pos, event) => showModelMenu(node ?? this, event),
 			),
@@ -786,100 +782,3 @@ app.registerExtension({
 		}
 	},
 });
-
-app.registerExtension({
-	name: "comfyllama.mediaDirector",
-	async beforeRegisterNodeDef(nodeType, nodeData) {
-		if (!DIRECTOR_NODES.has(nodeData.name)) {
-			return;
-		}
-		// The LLM's settings, shown only while the LLM is on. See mediaDirector.js.
-		const onNodeCreated = nodeType.prototype.onNodeCreated;
-		nodeType.prototype.onNodeCreated = function () {
-			onNodeCreated?.apply(this, arguments);
-			// The LLM switch and the segment count decide what is shown.
-			for (const name of ["use_llm", "segments", "duration", "max_segment_seconds"]) {
-				const widget = widgetByName(this, name);
-				if (!widget) continue;
-				const original = widget.callback;
-				widget.callback = (...args) => {
-					const result = original?.apply(widget, args);
-					fitDirector(this, showWidget);
-					return result;
-				};
-			}
-			fitDirector(this, showWidget);
-		};
-		const onConfigure = nodeType.prototype.onConfigure;
-		nodeType.prototype.onConfigure = function () {
-			const result = onConfigure?.apply(this, arguments);
-			fitDirector(this, showWidget);
-			return result;
-		};
-
-		// Right-click: rewire the workflow around this Director, in a new tab.
-		// Only the Director itself: the per-media version wires up by hand.
-		if (nodeData.name !== DIRECTOR_NODE) return;
-		const getExtraMenuOptions = nodeType.prototype.getExtraMenuOptions;
-		nodeType.prototype.getExtraMenuOptions = function (canvas, options) {
-			const result = getExtraMenuOptions?.apply(this, arguments);
-			options.push({
-				content: "Wire into this workflow (new tab)…",
-				callback: () => wireDirector(this),
-			});
-			return result;
-		};
-	},
-});
-
-/** Tell the person something, as a toast where the frontend has them. */
-function notify(severity, summary, detail) {
-	const toast = app.extensionManager?.toast;
-	if (toast?.add) {
-		toast.add({ severity, summary, detail, life: severity === "error" ? 12000 : 20000 });
-	} else {
-		window.alert(`${summary}\n\n${detail}`);
-	}
-}
-
-/**
- * Rewire the open workflow around a Media Director: every stock H3 node
- * becomes a Slots node fed by it, and the loaders, prompts and size nodes it
- * replaces hand over their settings and go. Done by comfyllama's server (see
- * director_wire.py); the result opens in a new tab, the original untouched.
- */
-async function wireDirector(node) {
-	const root = app.rootGraph ?? app.graph;
-	if (node.graph && root && node.graph !== root) {
-		notify("warn", "Media Director", "Put the Media Director on the top level of the workflow, not inside a subgraph, then try again.");
-		return;
-	}
-	let workflow;
-	try {
-		({ workflow } = await app.graphToPrompt());
-	} catch (error) {
-		notify("error", "Media Director", `The workflow could not be read: ${error}`);
-		return;
-	}
-	let result;
-	try {
-		const response = await api.fetchApi("/comfyllama/director/wire", {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ workflow, director: node.id }),
-		});
-		result = await response.json();
-		if (!response.ok) throw new Error(result.error || response.statusText);
-	} catch (error) {
-		notify("error", "Media Director", String(error.message ?? error));
-		return;
-	}
-	const notes = [...(result.report ?? []), ...(result.unplaced ?? []).map((line) => `Not done: ${line}`)];
-	if (!result.changed) {
-		notify("warn", "Nothing to rewire", notes.join("\n"));
-		return;
-	}
-	const current = app.extensionManager?.workflow?.activeWorkflow?.filename ?? "workflow";
-	await app.loadGraphData(result.workflow, true, true, `${current} (Media Director)`);
-	notify("success", "Wired in the Media Director", notes.join("\n"));
-}

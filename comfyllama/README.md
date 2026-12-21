@@ -50,12 +50,10 @@ These have nothing to do with llama.cpp and work on their own.
 | --- | --- |
 | **Empty Latent (Aspect Ratio + Megapixels)** | An empty latent sized by picking a ratio and a megapixel budget instead of typing width and height, or by borrowing either from a connected picture. Handles SD1.5/SDXL, SD3/Flux and Krea 2 latents. |
 | **Load Image (Folder Browser)** | An image input with a file browser behind it: subfolders, thumbnails, a search box and sorting, over the folders the server allows. See [Browsing folders](#browsing-folders). |
-| **Media Director (references, prompt and size)** | The Reference Picker, the LLM all-in-one and the aspect-ratio latent as one node: pick references from folders, let an LLM write the prompt from your idea and them, and get the latent, width, height and length. See [The Media Director](#the-media-director). |
 | **MiniMax H3 Reference Picker** | Fifteen reference slots — nine pictures, three videos, three audio — each picked with the folder browser, each with a switch, each on its own output, for wiring into the stock MiniMax H3 node. See [Picking reference material](#picking-reference-material). |
 | **Reference Video Duration (MiniMax H3)** | How long a clip from the picker is — whole seconds for the API node's `duration`, a frame count for the native node's `length`, and the exact figures. See [How long a reference clip is](#how-long-a-reference-clip-is). |
 | **Starting Image (MiniMax H3)** | The starting frame as a node of its own: passes the picker's `picture_1` on to the starting-frame chain, and is the one node to bypass for a video with no starting frame. Wire an rgthree Relay to watch it so the AddGuide nodes follow. |
 | **Scale Video (frame by frame)** | A smaller (or larger) copy of a video, decoded, scaled and encoded one frame at a time, so a long clip never has to fit in memory as ComfyUI's Get Video Components → Image Scale route needs. Follows a Trim Video in front of it (only that stretch is read), turns a clip filmed on its side upright, keeps the sound, writes H.264 + AAC. Latent's Cut screen uses it to export smaller clips. |
-| **MiniMax H3 Reference to Video (Slots)** | The stock reference-to-video node with a fixed, switchable slot per reference instead of autogrow inputs — so it can be driven over the API — and tag names so the prompt need not hard-code reference numbers. See [MiniMax H3 references](#minimax-h3-references). |
 
 ## Browsing folders
 
@@ -129,65 +127,6 @@ copies. The work happens here, on the machine the files are on:
   still a different file and still identical — and not itself being removed.
   So nothing that exists once can be deleted through it, whatever is asked.
 
-## MiniMax H3 references
-
-`MiniMaxH3ReferenceToVideo` takes its references through **autogrow** inputs —
-slots that appear as you connect things. That is pleasant in the graph editor
-and unreachable from anywhere else: an autogrow group cannot be expressed in an
-API-format prompt. Sent nested it is accepted and **silently ignored**; sent
-flat it raises `TypeError: execute() got an unexpected keyword argument`. The
-upstream issue asking for it to work ([#15667](https://github.com/Comfy-Org/ComfyUI/issues/15667))
-was closed as not planned.
-
-Latent submits API-format prompts. So driving the stock node from a phone
-produces a video that ignores every reference and says nothing about it — the
-reporter of that issue proved it with four bit-identical runs, one of them with
-the reference nodes deleted entirely.
-
-This node is the same node with its references arriving through ordinary fixed
-inputs: nine picture slots, three video slots each with a soundtrack, three
-audio slots, every one with a switch. It does not reimplement any conditioning —
-it packs the switched-on slots into the dictionaries upstream's `execute` wants
-and calls it, so the sizing, the VAE encoding and the tokenizer presentation
-stay upstream where they are maintained.
-
-### Tags, and why the numbers are not yours to type
-
-H3 refers to references by ordinal, inside the prompt: `<Picture 1>`,
-`<Video 1>`, `<Audio 2>`. The ordinals come from presentation order, not from
-which slot something is plugged into. **Switch one reference off and every later
-number shifts.** A prompt reading "the woman in `<Picture 3>` wears the jacket
-from `<Picture 4>`" keeps running after you disable `<Picture 1>`; it just
-quietly describes two different pictures.
-
-So give the slot a tag and let the node do the arithmetic:
-
-| Slot | Tag | Prompt you write | What is sent |
-| --- | --- | --- | --- |
-| picture 1 | `woman` | `@woman walks past @jacket` | `<Picture 1> walks past <Picture 2>` |
-| picture 4 | `jacket` | | |
-
-Switch picture 1 off and the same prompt sends `<Picture 1>` for the jacket,
-because that is what it became. Tags are matched case-insensitively, a `@` typed
-into the tag field is ignored, and `<Picture 2>` written by hand is left alone.
-A `@tag` no switched-on slot answers to is refused before the queue rather than
-reaching the model as the literal text `@tag`.
-
-Two orderings are worth knowing, both reproduced from upstream exactly:
-
-- references are presented as **all pictures, then videos, then standalone
-  audio**, whatever order the slots are in;
-- a reference video's soundtrack takes an `<Audio j>` number **before** the
-  standalone audio slots. One video-with-sound plus one standalone clip makes
-  the soundtrack `<Audio 1>` and the standalone `<Audio 2>`. Reach a soundtrack
-  in the prompt as `@tag-audio`.
-
-### The switches are lazy
-
-A slot that is switched off is never evaluated — its picture is not loaded, its
-video is not decoded or resized. Switching a reference off makes the run
-shorter, not just the prompt shorter.
-
 ## Picking reference material
 
 The stock **MiniMax H3 Reference to Video** takes up to nine pictures, three
@@ -212,24 +151,15 @@ same way.
 It does not condition anything and it does not replace the stock node: it loads
 files and hands them over, which is the whole job.
 
-### Which node to wire it into
+### Wiring it in
 
-Both, depending on where the workflow is going to be *run*, and the difference
-is not cosmetic:
-
-- **Running it in ComfyUI** — wire the picker into the stock
-  **MiniMax H3 Reference to Video**. Its autogrow sockets are pleasant in the
-  editor, and in the editor they work.
-- **Running it from Latent, or anything else driving the API** — wire the picker
-  into **MiniMax H3 Reference to Video (Slots)** instead. The stock node's
-  autogrow inputs cannot be expressed in an API-format prompt at all: sent
-  nested they are accepted and silently ignored, so you get a video that used
-  none of your references and no error saying so. See
-  [MiniMax H3 references](#minimax-h3-references) for the whole story.
-
-So the picker and the Slots node are two halves of the same path rather than two
-ways of doing one thing — one gets the material in, the other is what lets the
-graph be submitted from a phone.
+Wire the picker's outputs into the stock **MiniMax H3 Reference to Video**
+node's reference sockets, the same way for ComfyUI and for Latent. Those
+sockets are *autogrow* inputs, and an API-format prompt names each one with a
+dot: `ref_images.ref_image_0`, `ref_videos.ref_video_0`. ComfyUI's own export
+and Latent's converter both write them that way. Only a prompt written by hand
+can get it wrong: nested as `ref_images: {…}`, the references are ignored
+without an error.
 
 **An empty slot outputs nothing at all.** Literally `None`, which the stock node
 skips — so you can clear a slot without unwiring it, and without disturbing the
@@ -318,7 +248,7 @@ it follows:
 | Output | What it is | Wire it into |
 | --- | --- | --- |
 | `duration` | Whole seconds, rounded, kept within `min_duration`–`max_duration` (4–15 by default, the API node's range; H3 Max takes 5–15) | The **MiniMax H3 Reference to Video** API node's `duration` |
-| `length` | The same span as a frame count at 24 fps, snapped up to the 17k+5 grid the model runs on, as ComfyUI does (15 s is 362) | `length` on the native H3 node or **MiniMax H3 Reference to Video (Slots)** |
+| `length` | The same span as a frame count at 24 fps, snapped up to the 17k+5 grid the model runs on, as ComfyUI does (15 s is 362) | `length` on the native H3 node |
 | `seconds` | Exact length of the clip as handed on, after trimming | Anything that wants a number |
 | `frames` | Frames in the clip | |
 | `original_seconds` | The file's length before the picker trimmed it to `video_seconds` | |
@@ -327,109 +257,6 @@ The picker records the frame rate it resampled to on the frames it hands out,
 so the seconds here agree with its `video_fps` without it being set twice; the
 node's own `fps` is only used for frames that came from somewhere else. An empty
 slot gives `duration` = `min_duration` and zeros for the rest.
-
-## The Media Director
-
-A MiniMax H3 workflow used to start with three nodes and the wires between
-them: the Reference Picker, the LLM all-in-one to write the prompt from the
-references, and the aspect-ratio latent for the size. **Media Director
-(references, prompt and size)** is the three as one node, with nine outputs
-instead of twenty-odd:
-
-| Output | What it is |
-| --- | --- |
-| `prompt` | The prompt the LLM wrote from your idea and the references, or your text as written when the LLM is off. |
-| `thinking` | The model's reasoning, when it gave any. |
-| `references` | Every switched-on slot on one wire. Wire it into the Slots node's `references` input, or a chat node of your own. |
-| `starting_image` | Picture 1, or the first frame of the first video when picture 1 is empty. Nothing when there is neither: put a Starting Image node after it. |
-| `latent`, `width`, `height`, `length`, `seconds` | The size, from an aspect ratio and megapixels or from picture 1, and the length, as set or from the first video. |
-
-So a reference-to-video graph is the Director plus **MiniMax H3 Reference to
-Video (Slots)**: `references` into `references`, `prompt` into `prompt`, and
-`width`, `height` and `length` into theirs. The Slots node puts each reference
-back in the slot it came from, so its switches and tags work as before. A
-slot that has its own wire keeps it, and the bundled reference meant for it
-moves up to the next free slot of its kind. So a Continue-mode motion
-reference wired into `video_1` stays `<Video 1>`, and your chosen clips follow
-it as `<Video 2>` and `<Video 3>`. With no picture or video reference at all,
-the Slots node makes the video from the prompt alone, as the stock node does.
-
-**Long videos in segments.** For a workflow that makes one take from several
-segments (each with its own H3 node and prompt), set `segments` to 2, 3 or 4.
-With the LLM on, it writes one prompt per segment in one go: each repeats the
-subject, setting and camera, then moves the action on. `prompt_2` to
-`prompt_4` are optional notes on what should happen in that segment. With the
-LLM off, they are the segment prompts as written. The prompts come out on
-`prompt` and `prompt_2` to `prompt_4`, and the count on `segments`. Segment
-boxes past the count are hidden.
-
-**Or just a duration.** Set `duration` to how long the whole video should be,
-and the Director works out the segments: the fewest that keep each one under
-`max_segment_seconds` (15 by default), then the segment length that comes
-closest to the duration. It counts the frames neighbouring segments share, the
-way the long-sequence workflow joins them: two 15-second segments make about
-28.5 s, three 42 s, four 55.5 s. Four segments is the most. The count comes out
-on `segments` and the length of each on `segment_seconds`, for the workflow's
-"Duration per segment". The LLM is told the timing ("3 segments of about 13
-seconds each") and writes one prompt per part of the story from your general
-idea. `duration` 0 leaves the count to `segments`, as before.
-
-The editor only shows what is in use. Slots grow as you fill them, as on the
-picker, and the LLM's settings hide while `use_llm` is off. Latent's form does
-the same. Nothing is removed from the node: every value is still saved and
-sent.
-
-### One output per media
-
-**Media Director (one output per media)** is the same node for wiring by hand.
-Put in your pictures, clips and sounds and write your idea; the LLM is shown
-the media and writes the prompt. Out come `prompt`, `width`, `height` and
-`length` (frames on H3's grid, from `duration`), then every media item on its
-own output: `picture_1` to `picture_9`, `video_1` to `video_3` with each clip's
-soundtrack on `video_N_audio`, and `audio_1` to `audio_3`, and last the LLM's
-`thinking`. Wire them into the stock **MiniMax H3 Reference to Video** node's
-sockets, its `prompt`, `width`, `height` and `length`, and that node's outputs
-into the sampler. An empty or switched-off slot gives out nothing, which the
-stock node skips. Picture 1 falls back to the first video's first frame, as on
-the picker.
-
-### Wiring it into another workflow
-
-Most MiniMax H3 workflows are built around ComfyUI's stock reference-to-video
-node, which takes each reference on its own socket, so the Director's single
-`references` wire does not fit them as they are. Drop a Media Director into
-the workflow, right-click it and choose **Wire into this workflow (new tab)…**.
-A rewired copy opens in a new tab; the original is not changed. In the copy:
-
-- every stock H3 node, on the top level or inside a subgraph, is a Slots node
-  in the same place, fed by the Director's `references`;
-- references you chose (loaders, a picker) come from the Director instead;
-  references the workflow works out itself, like a continuation's motion
-  tail, keep their wire and their slot;
-- the prompt comes from the Director, one per segment where several H3
-  nodes have prompts of their own (in the order of their inputs or titles);
-- the size, a duration box ("Duration…", "…seconds") and segment switches
-  ("multiple_segments", "segment_index") follow the Director;
-- a starting image that feeds the guides goes through a Starting Image node,
-  bypassed if its loader was;
-- an LLM node, picker or aspect-ratio latent it replaces hands its settings
-  to the Director; loaders, prompt boxes and size nodes left with nothing to
-  do are removed, along with panels left empty;
-- App Mode pins on the replaced nodes move to the Director.
-
-A message lists what was done and anything it could not place. Workflows
-built very differently may still need a hand on what it lists.
-
-**The LLM is asked once per change.** Changing the megapixels reruns the node,
-but the LLM is not asked again: its answer is kept until the idea, a
-reference, the system prompt or an LLM setting changes. Change `llm_seed` for
-a new prompt from the same idea, or set it to -1 for a new prompt on every
-run. It is called `llm_seed` rather than `seed` so that Latent leaves it alone
-when it draws a new image seed.
-
-The node is built from ordinary inputs, not ComfyUI's newer dynamic ones. It
-runs on any ComfyUI, exports to API format like any other node, and older
-tools read it as they read any node.
 
 ## Reading what a model file says about itself
 

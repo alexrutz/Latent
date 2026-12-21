@@ -18,7 +18,6 @@ import {
   loadImageFromFolder,
   ltxVideoGguf,
   minimaxReferencePicker,
-  minimaxReferences,
   sd15Txt2Img,
   sdxlBaseRefiner,
   uiFormatWorkflow,
@@ -668,68 +667,6 @@ describe('a video workflow', () => {
   });
 });
 
-describe('the MiniMax H3 reference slots', () => {
-  /**
-   * Every control the graph carries, whatever state its neighbours are in.
-   *
-   * These slots used to hide themselves: a slot with nothing wired lost both
-   * its controls, and a wired slot that was switched off lost its tag. The rule
-   * was true — neither could affect the result — and using it was horrible,
-   * because controls appeared and vanished as you touched the thing beside
-   * them and the form was a different shape every time you opened it. A setting
-   * that does nothing for the moment is a much smaller problem than a form you
-   * cannot learn the shape of.
-   *
-   * What still keeps the form short is the other half, below: a saved workflow
-   * only carries the widgets it was saved with.
-   */
-  const field = (id: string) => byId(build(minimaxReferences).fields, id);
-
-  it('shows the switch and the tag for a slot that has a picture', () => {
-    expect(field('4.image_1_on')?.hidden).toBeFalsy();
-    expect(field('4.image_1_tag')?.hidden).toBeFalsy();
-  });
-
-  it('keeps the tag of a wired slot that is switched off', () => {
-    expect(field('4.image_2_tag')?.hidden).toBeFalsy();
-    expect(field('4.image_2_on')?.hidden).toBeFalsy();
-  });
-
-  it('keeps both controls of a slot the graph carries but nothing is wired to', () => {
-    expect(field('4.image_3_on')?.hidden).toBeFalsy();
-    expect(field('4.image_3_tag')?.hidden).toBeFalsy();
-  });
-
-  it('has no field at all for a slot the graph never mentions', () => {
-    // The other half of why the form stays short: a saved workflow only
-    // carries the widgets it was saved with, so the forty-odd untouched slots
-    // never reach the form to be hidden in the first place.
-    expect(field('4.image_9_on')).toBeUndefined();
-    expect(field('4.video_1_tag')).toBeUndefined();
-    expect(field('4.audio_3_on')).toBeUndefined();
-  });
-
-  it('leaves the settings that always apply alone', () => {
-    for (const name of ['prompt', 'width', 'height', 'length', 'ref_image_size']) {
-      expect(field(`4.${name}`)?.hidden).toBeFalsy();
-    }
-  });
-
-  it('hides nothing on a node that is not this one', () => {
-    // The rule is keyed to the class, so an `image_1_on` somewhere else is
-    // somebody else's business.
-    const other = build({
-      '1': { class_type: 'LoadImage', inputs: { image: 'a.png' } },
-    });
-    // (The Bypass switch is always hidden: it is set on the workflow view.)
-    expect(
-      other.fields.every(
-        (f) => !f.hidden || f.inputName === 'control_after_generate' || f.inputName === '__bypass',
-      ),
-    ).toBe(true);
-  });
-});
-
 describe('the folder browser is not an upload', () => {
   /**
    * The bug this pins.
@@ -832,12 +769,19 @@ describe('two pictures, two switches', () => {
    * pictures, and the first sat under the second picture as if it were its.
    */
   it('puts each switch straight after its own picture', () => {
-    const graph = structuredClone(img2img) as Record<string, { class_type: string; inputs: Record<string, unknown>; _meta?: { title: string } }>;
-    const [loaderId, loader] = Object.entries(graph).find(([, node]) => node.class_type === 'LoadImage')!;
+    const graph = structuredClone(img2img) as Record<
+      string,
+      { class_type: string; inputs: Record<string, unknown>; _meta?: { title: string } }
+    >;
+    const [loaderId, loader] = Object.entries(graph).find(
+      ([, node]) => node.class_type === 'LoadImage',
+    )!;
     graph['99'] = { ...structuredClone(loader), _meta: { title: 'Second' } };
     graph['98'] = { class_type: 'PreviewImage', inputs: { images: ['99', 0] } };
 
-    const ids = build(graph as never).fields.filter((field) => field.group === 'main').map((field) => field.id);
+    const ids = build(graph as never)
+      .fields.filter((field) => field.group === 'main')
+      .map((field) => field.id);
     expect(ids.indexOf(`${loaderId}.__image`)).toBe(ids.indexOf(`${loaderId}.image`) + 1);
     expect(ids.indexOf('99.__image')).toBe(ids.indexOf('99.image') + 1);
   });

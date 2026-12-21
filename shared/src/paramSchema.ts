@@ -225,19 +225,14 @@ function isImageLoaderInput(classType: string, inputName: string, options: Input
  * memory, which is no way to choose a picture.
  */
 const FOLDER_IMAGE_CLASS = 'LoadImageFromFolder';
-/** Nodes with the picker's slots: the picker, and the Media Director built on it. */
-const REFERENCE_PICKER_CLASSES = new Set([
-  'MiniMaxH3ReferencePicker',
-  'MediaDirector',
-  'MediaDirectorSplit',
-]);
+const REFERENCE_PICKER_CLASS = 'MiniMaxH3ReferencePicker';
 
 /** Which kind of file a browsed slot takes, from the name of the slot. */
 export function browseKindOf(field: {
   classType: string;
   inputName: string;
 }): 'image' | 'video' | 'audio' {
-  if (!REFERENCE_PICKER_CLASSES.has(field.classType)) return 'image';
+  if (field.classType !== REFERENCE_PICKER_CLASS) return 'image';
   if (field.inputName.startsWith('video_')) return 'video';
   if (field.inputName.startsWith('audio_')) return 'audio';
   return 'image';
@@ -245,7 +240,7 @@ export function browseKindOf(field: {
 
 function isFolderImageInput(classType: string, inputName: string): boolean {
   if (classType === FOLDER_IMAGE_CLASS) return inputName === 'image';
-  if (!REFERENCE_PICKER_CLASSES.has(classType)) return false;
+  if (classType !== REFERENCE_PICKER_CLASS) return false;
   return /^(picture|video|audio)_\d+$/.test(inputName);
 }
 
