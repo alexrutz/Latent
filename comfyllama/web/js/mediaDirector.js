@@ -13,6 +13,9 @@
 
 export const DIRECTOR_NODE = "MediaDirector";
 
+/** Every node with the Director's settings: the Director and its one-output-per-media version. */
+export const DIRECTOR_NODES = new Set([DIRECTOR_NODE, "MediaDirectorSplit"]);
+
 /** Kept in step with `LLM_INPUTS` in `comfyllama/nodes/director.py`. */
 export const LLM_WIDGETS = [
 	"system", "base_url", "model", "thinking", "max_tokens", "temperature",

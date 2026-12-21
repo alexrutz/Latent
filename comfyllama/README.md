@@ -387,6 +387,20 @@ picker, and the LLM's settings hide while `use_llm` is off. Latent's form does
 the same. Nothing is removed from the node: every value is still saved and
 sent.
 
+### One output per media
+
+**Media Director (one output per media)** is the same node for wiring by hand.
+Put in your pictures, clips and sounds and write your idea; the LLM is shown
+the media and writes the prompt. Out come `prompt`, `width`, `height` and
+`length` (frames on H3's grid, from `duration`), then every media item on its
+own output: `picture_1` to `picture_9`, `video_1` to `video_3` with each clip's
+soundtrack on `video_N_audio`, and `audio_1` to `audio_3`, and last the LLM's
+`thinking`. Wire them into the stock **MiniMax H3 Reference to Video** node's
+sockets, its `prompt`, `width`, `height` and `length`, and that node's outputs
+into the sampler. An empty or switched-off slot gives out nothing, which the
+stock node skips. Picture 1 falls back to the first video's first frame, as on
+the picker.
+
 ### Wiring it into another workflow
 
 Most MiniMax H3 workflows are built around ComfyUI's stock reference-to-video

@@ -665,5 +665,88 @@ class MediaDirector:
         return h3_length(max(seconds, 0.0)) if not math.isnan(seconds) else length
 
 
-__all__ = ["MediaDirector", "LLM_INPUTS", "SIZE_FROM", "LENGTH_FROM", "MAX_SEGMENTS",
-           "plan_take", "take_frames", "h3_frames"]
+#: Settings the one-output-per-media version leaves out: segments and the empty latent.
+_NOT_IN_SPLIT = {"segments", "prompt_2", "prompt_3", "prompt_4", "max_segment_seconds",
+                 "latent_format", "length", "frame_rate"}
+
+
+class MediaDirectorSplit(MediaDirector):
+    """The Media Director with every media item on its own output.
+
+    Put the pictures, clips and sounds in, and the LLM is shown them and writes
+    the prompt from your idea. Out come the prompt, the width, the height and
+    the length, and then each media item separately — picture_1 to picture_9,
+    video_1 to video_3 with each clip's soundtrack, audio_1 to audio_3 — to wire
+    into the stock MiniMax H3 node or anything else that takes them.
+
+    An empty or switched-off slot hands out nothing, which the stock H3 node
+    skips, so a slot can be emptied without unwiring it.
+    """
+
+    @classmethod
+    def INPUT_TYPES(cls) -> Dict[str, Any]:
+        base = MediaDirector.INPUT_TYPES()
+        required: Dict[str, Any] = {}
+        for name, spec in base["required"].items():
+            if name in _NOT_IN_SPLIT:
+                continue
+            if name == "duration":
+                spec = ("FLOAT", {**spec[1], "default": 5.0, "min": 0.25, "max": 60.0,
+                                  "tooltip": "How long the video is, in seconds: the 'length' "
+                                             "output, in frames on H3's grid. 'first video's "
+                                             "length' in length_from takes the first reference "
+                                             "video's length instead."})
+            required[name] = spec
+        return {"required": required, "optional": base.get("optional", {})}
+
+    RETURN_TYPES = (
+        "STRING", "INT", "INT", "INT",
+        *(["IMAGE"] * MAX_PICTURES),
+        *(["IMAGE"] * MAX_VIDEOS),
+        *(["AUDIO"] * MAX_VIDEOS),
+        *(["AUDIO"] * MAX_AUDIOS),
+        "STRING",
+    )
+    RETURN_NAMES = (
+        "prompt", "width", "height", "length",
+        *[f"picture_{i}" for i in range(1, MAX_PICTURES + 1)],
+        *[f"video_{i}" for i in range(1, MAX_VIDEOS + 1)],
+        *[f"video_{i}_audio" for i in range(1, MAX_VIDEOS + 1)],
+        *[f"audio_{i}" for i in range(1, MAX_AUDIOS + 1)],
+        "thinking",
+    )
+    FUNCTION = "direct_split"
+    DESCRIPTION = (
+        "Put in pictures, clips and sounds; the LLM sees them and writes the prompt. "
+        "Out come the prompt, width, height, length and every media item on its own "
+        "output, for the stock MiniMax H3 node or anything else."
+    )
+
+    def direct_split(self, prompt: str = "", use_llm: bool = True, **kwargs):
+        picked = MiniMaxH3ReferencePicker().pick(
+            video_fps=kwargs.get("video_fps", TARGET_FPS),
+            video_seconds=kwargs.get("video_seconds", MAX_VIDEO_SECONDS),
+            **_slot_values(kwargs),
+        )
+        media = picked[:-1]  # every slot, in the picker's order
+        pictures = picked[:MAX_PICTURES]
+        videos = picked[MAX_PICTURES:MAX_PICTURES + MAX_VIDEOS]
+        references = picked[-1]
+
+        frames = h3_frames(max(0.25, float(kwargs.get("duration", 5.0) or 5.0)) * H3_FPS)
+        if kwargs.get("length_from", LENGTH_AS_SET) == LENGTH_FROM_VIDEO:
+            frames = self._length(videos, {**kwargs, "length": frames})
+
+        if use_llm:
+            texts, thought = self._ask(prompt, references, {**kwargs, "segments": 1},
+                                       TakePlan(1, frames, frames))
+            text = texts[0]
+        else:
+            text, thought = prompt, ""
+
+        _, width, height = self._latent(pictures[0], kwargs)
+        return (text, width, height, frames, *media, thought)
+
+
+__all__ = ["MediaDirector", "MediaDirectorSplit", "LLM_INPUTS", "SIZE_FROM", "LENGTH_FROM",
+           "MAX_SEGMENTS", "plan_take", "take_frames", "h3_frames"]

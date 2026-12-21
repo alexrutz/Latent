@@ -11,6 +11,9 @@ import type { ParamField, ParamSchema, ParamValues } from './paramTypes.js';
  */
 export const MEDIA_DIRECTOR_CLASS = 'MediaDirector';
 
+/** The Director and its one-output-per-media version, which share its settings. */
+const DIRECTOR_CLASSES = new Set([MEDIA_DIRECTOR_CLASS, 'MediaDirectorSplit']);
+
 /** Kept in step with `LLM_INPUTS` in comfyllama's `nodes/director.py`. */
 export const DIRECTOR_LLM_INPUTS = [
   'system',
@@ -115,7 +118,7 @@ export function fitMediaDirector(schema: ParamSchema, values: ParamValues): Para
   };
   const off = new Set(
     schema.fields
-      .filter((field) => field.classType === MEDIA_DIRECTOR_CLASS && field.inputName === 'use_llm')
+      .filter((field) => DIRECTOR_CLASSES.has(field.classType) && field.inputName === 'use_llm')
       .filter((field) => !llmOn(schema, values, field.nodeId))
       .map((field) => field.nodeId),
   );
@@ -125,7 +128,7 @@ export function fitMediaDirector(schema: ParamSchema, values: ParamValues): Para
     (field.inputName === 'segments' && durationDecides(schema, values, field.nodeId)) ||
     (field.inputName === 'max_segment_seconds' && !durationDecides(schema, values, field.nodeId));
   const hide = (field: ParamField) =>
-    field.classType === MEDIA_DIRECTOR_CLASS &&
+    DIRECTOR_CLASSES.has(field.classType) &&
     !field.hidden &&
     ((off.has(field.nodeId) && DIRECTOR_LLM_INPUTS.includes(field.inputName)) ||
       unusedSegment(field) ||

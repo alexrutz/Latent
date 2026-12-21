@@ -17,6 +17,7 @@ const PICKER_CLASSES = new Set([
   'MiniMaxH3ReferencePicker',
   'MiniMaxH3ReferencePickerCompact',
   'MediaDirector',
+  'MediaDirectorSplit',
 ]);
 const SLOT = /^(picture|video|audio)_(\d+)$/;
 

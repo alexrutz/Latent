@@ -105,6 +105,37 @@ describe('the Media Director on the form', () => {
     expect(visible({ '1.duration': 40 })).toEqual(['max_segment_seconds', 'prompt_2', 'prompt_3']);
   });
 
+  it('treats the one-output-per-media Director the same way', () => {
+    const workflow = {
+      '1': {
+        class_type: 'MediaDirectorSplit',
+        inputs: { ...mediaDirector['1']!.inputs, duration: 5 },
+      },
+      '2': { class_type: 'SaveImage', inputs: { filename_prefix: 'x', images: ['1', 4] } },
+    } as typeof mediaDirector;
+    for (const name of [
+      'segments',
+      'prompt_2',
+      'prompt_3',
+      'prompt_4',
+      'latent_format',
+      'length',
+    ]) {
+      delete (workflow['1']!.inputs as Record<string, unknown>)[name];
+    }
+    const built = buildParamSchema(workflow, objectInfoFixture);
+    const byId = (id: string) => built.fields.find((f) => f.id === id);
+    expect(built.missingNodeTypes).not.toContain('MediaDirectorSplit');
+    expect(byId('1.picture_1')?.role).toBe('folder_image');
+    expect(isLlamaServerField(byId('1.base_url')!)).toBe(true);
+    const shown = fitMediaDirector(fitReferenceSlots(built, {}), {})
+      .fields.filter((f) => !f.hidden && f.nodeId === '1')
+      .map((f) => f.inputName);
+    expect(shown).not.toContain('temperature'); // the LLM is off in the fixture
+    expect(shown).toContain('aspect_ratio');
+    expect(shown.filter((n) => /^picture_\d$/.test(n))).toEqual(['picture_1']);
+  });
+
   it("hides the same settings comfyllama's editor does", () => {
     const source = readFileSync(
       new URL('../../comfyllama/comfyllama/nodes/director.py', import.meta.url),

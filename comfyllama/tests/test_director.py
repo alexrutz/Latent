@@ -347,6 +347,77 @@ class TestDuration(DirectorTestCase):
         self.assertIsNone(chat.call_args.kwargs["grammar"])
 
 
+class TestOneOutputPerMedia(DirectorTestCase):
+    """Media in, the LLM inside, every media item out on its own."""
+
+    def node(self):
+        from comfyllama.nodes.director import MediaDirectorSplit
+
+        return MediaDirectorSplit
+
+    def test_it_is_registered_with_the_outputs_asked_for(self):
+        from comfyllama.nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
+
+        self.assertIs(NODE_CLASS_MAPPINGS["MediaDirectorSplit"], self.node())
+        self.assertIn("one output per media", NODE_DISPLAY_NAME_MAPPINGS["MediaDirectorSplit"])
+        names = self.node().RETURN_NAMES
+        self.assertEqual(names[:4], ("prompt", "width", "height", "length"))
+        self.assertEqual(names[4], "picture_1")
+        self.assertIn("video_3_audio", names)
+        self.assertEqual(names[-2:], ("audio_3", "thinking"))
+        self.assertEqual(len(names), len(self.node().RETURN_TYPES))
+        inputs = self.node().INPUT_TYPES()["required"]
+        for gone in ("segments", "prompt_2", "latent_format", "length"):
+            self.assertNotIn(gone, inputs)
+        for kept in ("picture_1", "use_llm", "duration", "aspect_ratio"):
+            self.assertIn(kept, inputs)
+
+    def run_node(self, **kwargs):
+        return self.node()().direct_split(**kwargs)
+
+    def test_empty_slots_give_nothing(self):
+        out = self.run_node(prompt="a fox", use_llm=False, duration=5)
+        self.assertEqual(out[0], "a fox")
+        self.assertEqual(out[3], 124)
+        self.assertTrue(all(item is None for item in out[4:-1]))
+
+    @unittest.skipUnless(CAN_DECODE, "needs Pillow, numpy and torch")
+    def test_each_media_item_comes_out_on_its_own(self):
+        from PIL import Image
+
+        Image.new("RGB", (640, 320)).save(os.path.join(self.root, "one.png"))
+        Image.new("RGB", (32, 32)).save(os.path.join(self.root, "three.png"))
+        out = self.run_node(prompt="a fox", use_llm=False, picture_1=f"{self.key}/one.png",
+                            picture_3=f"{self.key}/three.png", size_from="picture 1's size")
+        names = self.node().RETURN_NAMES
+        got = dict(zip(names, out))
+        self.assertEqual(tuple(got["picture_1"].shape), (1, 320, 640, 3))
+        self.assertIsNone(got["picture_2"])
+        self.assertEqual(tuple(got["picture_3"].shape), (1, 32, 32, 3))
+        self.assertEqual((got["width"], got["height"]), (640, 320))
+
+    @unittest.skipUnless(CAN_DECODE, "needs Pillow, numpy and torch")
+    def test_the_llm_sees_the_media_and_writes_the_prompt(self):
+        from PIL import Image
+
+        Image.new("RGB", (8, 8)).save(os.path.join(self.root, "cat.png"))
+        with mock.patch("comfyllama.nodes.remote.media_chat",
+                        return_value=("A cat leaps.", "hmm", [])) as chat:
+            out = self.run_node(prompt="a cat", use_llm=True, picture_1=f"{self.key}/cat.png",
+                                duration=8)
+        self.assertEqual((out[0], out[-1]), ("A cat leaps.", "hmm"))
+        kwargs = chat.call_args.kwargs
+        self.assertEqual([r["label"] for r in kwargs["references"]], ["<Picture 1>"])
+        # 8 s is on H3's frame grid (192 frames), so that is the length it is told.
+        self.assertIn("The shot lasts about 8 seconds.", chat.call_args.args[2])
+
+    def test_the_editor_and_latent_know_it(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        web = os.path.join(root, "web", "js")
+        for name in ("browser.js", "mediaDirector.js"):
+            self.assertIn('"MediaDirectorSplit"', open(os.path.join(web, name), encoding="utf-8").read())
+
+
 class TestValidation(BrowseTestCase):
     def test_settings_that_look_like_slots_are_not_paths(self):
         self.assertIs(node_class().VALIDATE_INPUTS(video_mode="auto", video_frames=8,

@@ -33,6 +33,7 @@ const BROWSER_NODES = new Set([
 	"MiniMaxH3ReferencePicker",
 	"MiniMaxH3ReferencePickerCompact",
 	"MediaDirector",
+	"MediaDirectorSplit",
 ]);
 
 /** The fallback for `LoadImageFromFolder`, which predates the declaration. */

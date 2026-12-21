@@ -230,6 +230,7 @@ const REFERENCE_PICKER_CLASSES = new Set([
   'MiniMaxH3ReferencePicker',
   'MiniMaxH3ReferencePickerCompact',
   'MediaDirector',
+  'MediaDirectorSplit',
 ]);
 
 /** Which kind of file a browsed slot takes, from the name of the slot. */

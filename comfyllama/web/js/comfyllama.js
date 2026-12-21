@@ -4,7 +4,7 @@ import { ComfyWidgets } from "../../scripts/widgets.js";
 import { keepOutOfWorkflow, repairNullsOnConfigure, showWidget } from "./workflowWidgets.js";
 import { anyImageLinked, fitImageInputs, growsImages, imageNumber } from "./imageInputs.js";
 import { repairAppModeIds } from "./appModeIds.js";
-import { DIRECTOR_NODE, FETCH_MODELS, fitDirector } from "./mediaDirector.js";
+import { DIRECTOR_NODE, DIRECTOR_NODES, FETCH_MODELS, fitDirector } from "./mediaDirector.js";
 
 // Nodes that return {"ui": {"text": [...]}} get a read-only textarea widget so
 // the generated text is visible in the graph without opening the console.
@@ -228,11 +228,11 @@ const CONNECT_NODE = "LlamaServerConnect";
 // borrows a connect node's when one is wired to its `server` input.
 const ALL_IN_ONE_NODE = "LlamaServerLLM";
 // Nodes that carry their own address, like the all-in-one.
-const OWN_ADDRESS_NODES = new Set([ALL_IN_ONE_NODE, DIRECTOR_NODE]);
+const OWN_ADDRESS_NODES = new Set([ALL_IN_ONE_NODE, ...DIRECTOR_NODES]);
 const MODEL_PICKER_NODES = new Set([
 	CONNECT_NODE,
 	ALL_IN_ONE_NODE,
-	DIRECTOR_NODE,
+	...DIRECTOR_NODES,
 	"LlamaServerChat",
 	"LlamaServerVisionChat",
 	"LlamaServerComplete",
@@ -790,7 +790,7 @@ app.registerExtension({
 app.registerExtension({
 	name: "comfyllama.mediaDirector",
 	async beforeRegisterNodeDef(nodeType, nodeData) {
-		if (nodeData.name !== DIRECTOR_NODE) {
+		if (!DIRECTOR_NODES.has(nodeData.name)) {
 			return;
 		}
 		// The LLM's settings, shown only while the LLM is on. See mediaDirector.js.
@@ -818,6 +818,8 @@ app.registerExtension({
 		};
 
 		// Right-click: rewire the workflow around this Director, in a new tab.
+		// Only the Director itself: the per-media version wires up by hand.
+		if (nodeData.name !== DIRECTOR_NODE) return;
 		const getExtraMenuOptions = nodeType.prototype.getExtraMenuOptions;
 		nodeType.prototype.getExtraMenuOptions = function (canvas, options) {
 			const result = getExtraMenuOptions?.apply(this, arguments);

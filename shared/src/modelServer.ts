@@ -27,7 +27,12 @@ import type { ParamField } from './paramTypes.js';
  * thing to be running, and because the same idea will hold for the next set of
  * nodes that talks to the same server.
  */
-export const LLAMA_SERVER_NODE_CLASSES = ['LlamaServerConnect', 'LlamaServerLLM', 'MediaDirector'];
+export const LLAMA_SERVER_NODE_CLASSES = [
+  'LlamaServerConnect',
+  'LlamaServerLLM',
+  'MediaDirector',
+  'MediaDirectorSplit',
+];
 
 /** The widget names on such a node that describe *how to reach* the server. */
 export const LLAMA_SERVER_INPUTS = ['base_url', 'auth', 'api_key', 'username', 'password'];
