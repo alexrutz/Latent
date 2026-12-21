@@ -27,6 +27,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "e2e:changed": "node scripts/e2e-changed.mjs",
     "typecheck": "npm run typecheck -w @latent/shared && npm run typecheck -w @latent/server && npm run typecheck -w @latent/web",
     "lint": "eslint .",
     "format": "prettier --write ."

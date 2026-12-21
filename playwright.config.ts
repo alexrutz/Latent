@@ -1,10 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const SERVER_PORT = 6173;
-const MOCK_PORT = 8188;
-/** The stand-in for llama.cpp, started alongside the mock ComfyUI. */
-const MOCK_LLAMA_PORT = 8189;
-const BASE_URL = `http://127.0.0.1:${SERVER_PORT}`;
 const CHROMIUM_PATH = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
 
 /**
@@ -18,31 +13,27 @@ export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,
   expect: { timeout: 15_000 },
-  fullyParallel: false,
-  workers: 1,
+  /*
+   * Tests run side by side, each worker against its own servers. Three of
+   * them, which leaves a core of four for the browsers and the build; set
+   * E2E_WORKERS to change it.
+   */
+  fullyParallel: true,
+  workers: Number(process.env.E2E_WORKERS ?? 3),
   /*
    * One retry, and a retried test is reported as *flaky* rather than passed.
    *
-   * Not a way of hiding a failure — Playwright prints the flaky ones at the end
-   * of the run and the count is separate from the passes, so a test that needs
-   * the retry is still something you are told about. It is a way of separating
-   * two things that look identical in a red run and are not: a behaviour that is
-   * wrong, and a suite of a hundred and seventy-five tests driving three servers
-   * in one container for nine minutes where one `await` occasionally misses its
-   * timeout.
-   *
-   * The second is what this is. Across the runs where it has appeared it has
-   * been a different test each time, always a wait rather than an assertion
-   * about a value, and every one of them passes on its own and in its own
-   * describe — which is the shape of contention, not of a bug. Without a retry
-   * the whole run goes red about one time in three and the useful signal in it
-   * is drowned; with one, a genuine break still fails twice and still fails.
+   * Playwright prints the flaky ones at the end of the run with their own
+   * count, so a test that needed the retry is still something you are told
+   * about; a genuine break fails twice and still fails. What the retry absorbs
+   * is a wait that misses its timeout while three workers, their browsers and
+   * nine servers share four cores. Run with `--retries 0` to see those.
    */
   retries: 1,
   reporter: [['list']],
 
   use: {
-    baseURL: BASE_URL,
+    // baseURL is each worker's own Latent, set in e2e/support/servers.ts.
     trace: 'retain-on-failure',
   },
 
@@ -107,46 +98,8 @@ export default defineConfig({
     },
   ],
 
-  webServer: [
-    {
-      command: 'npm run mock',
-      url: `http://127.0.0.1:${MOCK_PORT}/system_stats`,
-      reuseExistingServer: !process.env.CI,
-      env: {
-        MOCK_PORT: String(MOCK_PORT),
-        MOCK_LLAMA_PORT: String(MOCK_LLAMA_PORT),
-        MOCK_STEP_MS: '40',
-      },
-      stdout: 'ignore',
-    },
-    {
-      command: 'npm start',
-      url: `${BASE_URL}/api/status`,
-      reuseExistingServer: !process.env.CI,
-      env: {
-        PORT: String(SERVER_PORT),
-        COMFY_URL: `http://127.0.0.1:${MOCK_PORT}`,
-        /*
-         * Civitai, as far as the model library is concerned. Pointed at the
-         * mock so the suite never depends on a public site being up — and the
-         * image origin separately, because the proxy's allowlist is the whole
-         * security of that route and must not be widened by the base URL.
-         */
-        LATENT_CIVITAI_BASE: `http://127.0.0.1:${MOCK_PORT}/civitai`,
-        LATENT_CIVITAI_IMAGE_ORIGIN: `http://127.0.0.1:${MOCK_PORT}`,
-        LATENT_DATA_DIR: 'data/e2e',
-        // Keep the portable settings files inside the test data directory
-        // rather than beside the checkout.
-        LATENT_STATE_DIR: 'data/e2e',
-        LATENT_MODULES_DIR: 'data/e2e-modules',
-        LOG_LEVEL: 'warn',
-        // Fixes the password so the suite logs in deterministically instead of
-        // depending on whether a previous run already claimed the server. The
-        // first-run claim flow itself is covered by the integration tests.
-        LATENT_PASSWORD: 'e2e-password',
-        LATENT_TERMINAL: '1',
-      },
-      stdout: 'ignore',
-    },
-  ],
+  /*
+   * No webServer: each worker starts its own Latent, mock ComfyUI and mock
+   * llama-server, on its own ports and data folder. See e2e/support/servers.ts.
+   */
 });

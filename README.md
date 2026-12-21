@@ -3310,6 +3310,7 @@ against a real ComfyUI.
 ```bash
 npm test           # unit + server integration tests (Vitest)
 npm run test:e2e   # browser tests (Playwright, iPhone and iPad viewports)
+npm run e2e:changed  # only the browser tests a change can reach
 npm run typecheck
 npm run build
 ```
@@ -3326,6 +3327,23 @@ and runs only the tests named `@tablet`, which are the ones about the
 about what the app does rather than how it is arranged, and running four hundred
 assertions twice to prove a button still exists buys nothing.
 Use `--project=iPad` to run just those.
+
+**Side by side.** Each Playwright worker starts its own Latent, mock ComfyUI and
+mock llama-server, on its own ports (Latent on 6173, 6183, 6193 …) and with its
+own data folder (`data/e2e-w0`, `data/e2e-w1` …), so tests never share state
+and run three at a time by default — about four and a half minutes for the
+whole suite on four cores, rather than eleven. `E2E_WORKERS=1` runs them one
+after another. Each worker signs in once and hands the session to every page;
+the login screen itself has a test of its own.
+
+**By area.** The suite is split into `e2e/<area>.spec.ts` — `shell`, `gallery`,
+`generate`, `references`, `media`, `chat`, `studies`, `script-writer`,
+`modules`, `supervisor`, `layouts` — with what they share in `e2e/support/`.
+`npm run e2e:changed` looks at what differs from `origin/main` (committed or
+not) and runs only the areas those files reach; anything it cannot place,
+shared code included, runs the whole suite. `-- --list` says what it would run,
+and a different base goes first: `npm run e2e:changed -- HEAD~3`. It is for the
+loop while working; the whole suite is still what to run before pushing.
 
 ### Layout
 
