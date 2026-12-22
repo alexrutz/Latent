@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import {
   buildParamSchema,
   defaultValues,
+  isUiWorkflow,
   poolFields,
   trimDefinitions,
   UiWorkflowError,
@@ -75,6 +76,19 @@ export function registerWorkflowRoutes(app: FastifyInstance, ctx: AppContext): v
     try {
       objectInfo = await ctx.orchestrator.objectInfo();
     } catch {
+      /*
+       * The editor's own format is the exception: only ComfyUI knows what its
+       * values belong to. Converted against nothing, every node in it came back
+       * as one "this ComfyUI does not have".
+       */
+      if (isUiWorkflow(graph)) {
+        return reply.code(503).send({
+          error:
+            'ComfyUI is not answering, and Latent needs it to read this file. Nothing is ' +
+            'wrong with the workflow. If ComfyUI is still starting, wait until it is ' +
+            'ready and import again.',
+        });
+      }
       app.log.warn('Importing a workflow without /object_info — ComfyUI is unreachable');
     }
 
@@ -85,7 +99,15 @@ export function registerWorkflowRoutes(app: FastifyInstance, ctx: AppContext): v
        * is a different shape entirely. Converting it here means the file the
        * user actually has on disk is the file they can import.
        */
-      parsedGraph = convertWorkflow(graph, objectInfo);
+      try {
+        parsedGraph = convertWorkflow(graph, objectInfo);
+      } catch (error) {
+        if (!(error instanceof UiWorkflowError)) throw error;
+        // The definitions are kept for a minute, and a node pack installed
+        // since then is not in them: asked again before a node is called missing.
+        objectInfo = await ctx.orchestrator.objectInfo(true);
+        parsedGraph = convertWorkflow(graph, objectInfo);
+      }
     } catch (error) {
       if (error instanceof WorkflowFormatError || error instanceof UiWorkflowError) {
         return reply.code(400).send({ error: error.message });

@@ -223,6 +223,61 @@ describe('workflow import', () => {
     expect(refreshed.graph['3']?.inputs.steps).toBe(20);
   });
 
+  /*
+   * Only ComfyUI knows what an editor-format file's values belong to. With
+   * nothing to read it against, every node in it was reported as missing.
+   */
+  it('says that ComfyUI is not answering, not that it lacks every node', async () => {
+    const server = await bootIsolated(); // pointed at a dead address
+    try {
+      const setup = await server.call('/api/auth/setup', {
+        method: 'POST',
+        body: JSON.stringify({ password: 'nobody is home' }),
+      });
+      const session = setup.headers.get('set-cookie')?.split(';')[0] ?? '';
+      const send = (graph: unknown) =>
+        server.call('/api/workflows', {
+          method: 'POST',
+          cookie: session,
+          body: JSON.stringify({ name: 'Offline', graph }),
+        });
+
+      const refused = await send(sd15Txt2ImgUi);
+      expect(refused.status).toBe(503);
+      const { error } = await json<{ error: string }>(refused);
+      expect(error).toMatch(/not answering/);
+      expect(error).not.toMatch(/KSampler/);
+
+      // An API export carries its own names, and still imports offline.
+      expect((await send(sd15Txt2Img)).status).toBe(201);
+    } finally {
+      await server.dispose();
+    }
+  });
+
+  it('asks ComfyUI again before it calls a node missing', async () => {
+    const { orchestrator } = built.ctx;
+    const real = orchestrator.objectInfo.bind(orchestrator);
+    const { KSampler: _installedSince, ...before } = await real();
+    const asked: boolean[] = [];
+    orchestrator.objectInfo = async (force = false) => {
+      asked.push(force);
+      return force ? real(true) : before;
+    };
+    try {
+      const response = await api('/api/workflows', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'Just installed', graph: sd15Txt2ImgUi }),
+      });
+      expect(response.status).toBe(201);
+      expect(asked).toEqual([false, true]);
+      const { id } = await json<WorkflowDetail>(response);
+      await api(`/api/workflows/${id}`, { method: 'DELETE' });
+    } finally {
+      orchestrator.objectInfo = real;
+    }
+  });
+
   it('rejects an editor-format graph that produces no image', async () => {
     const response = await api('/api/workflows', {
       method: 'POST',
