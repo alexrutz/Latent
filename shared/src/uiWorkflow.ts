@@ -1,4 +1,5 @@
 import type { ApiWorkflow, NodeInputValue, ObjectInfo, WidgetValue } from './comfyTypes.js';
+import { CUSTOM_COMBO_CLASS, customComboInputs } from './customCombo.js';
 import { CHOICE_INPUT, SWITCHES_CLASS } from './workflowSwitches.js';
 import type { SwitchEffect, SwitchItem, SwitchPanel } from './workflowSwitches.js';
 
@@ -908,6 +909,7 @@ function assignWidgets(
     reading.consumed === values.length && reading.short === 0;
   const chosen = !fits(withConnected) && fits(without) ? without : withConnected;
   Object.assign(inputs, chosen.assigned);
+  if (node.type === CUSTOM_COMBO_CLASS) Object.assign(inputs, customComboInputs(values));
 
   /*
    * LoRA rows, as rgthree's Power Lora Loader and the H3 Power LoRA Stack keep

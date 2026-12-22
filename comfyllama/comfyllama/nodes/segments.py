@@ -490,12 +490,14 @@ class ReferencePromptWriter:
         "INT", "INT", "FLOAT", "INT", "INT",
         *MiniMaxH3ReferencePicker.RETURN_TYPES[:-1],
         "STRING", "STRING",
+        # After everything else, so wires saved before these existed stay put.
+        "BOOLEAN", "INT",
     )
     RETURN_NAMES = (
         *[f"prompt_{index}" for index in range(1, MAX_SEGMENTS + 1)],
         "width", "height", "segment_seconds", "segment_length", "segments",
         *MiniMaxH3ReferencePicker.RETURN_NAMES[:-1],
-        "full_text", "thinking",
+        "full_text", "thinking", "multiple_segments", "segment_index",
     )
     FUNCTION = "write"
     CATEGORY = CATEGORY_MINIMAX
@@ -531,7 +533,10 @@ class ReferencePromptWriter:
         # Past the count there is nothing to say, and nothing is what goes out.
         texts = texts + [""] * (MAX_SEGMENTS - len(texts))
         return (*texts, width, height, timing.segment_seconds, timing.window,
-                timing.count, *media, full_text, thought)
+                timing.count, *media, full_text, thought,
+                # How the long-video workflow asks: whether there are several,
+                # and which of its choices, "2", "3" and "4", that is.
+                timing.count > 1, max(0, timing.count - 2))
 
     # ------------------------------------------------------------------
 

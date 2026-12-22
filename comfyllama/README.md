@@ -272,6 +272,7 @@ and `segments`, how many pieces it is made of (1 to 4).
 | `width`, `height` | The size, from the aspect ratio and megapixels or from picture 1. |
 | `segment_seconds`, `segment_length` | How long one segment is: seconds for a workflow's "Duration per segment", frames for an H3 node's `length`. |
 | `segments` | The number of segments, for a workflow that takes one. |
+| `multiple_segments`, `segment_index` | The same, the way the long-video workflow asks: whether there are several, and which of "2", "3" and "4" that is, counted from 0. Wire them where its own switch and dropdown went, and the Prompt Writer's dial is the only one to set. |
 | `picture_1`–`9`, `video_1`–`3` with `video_N_audio`, `audio_1`–`3` | The stock **MiniMax H3 Reference to Video** node, or any other node that takes media. |
 | `full_text`, `thinking` | A **Preview Text** node, to read what the LLM wrote. |
 

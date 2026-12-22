@@ -914,6 +914,8 @@ export const objectInfoFixture: ObjectInfo = {
       'AUDIO',
       'STRING',
       'STRING',
+      'BOOLEAN',
+      'INT',
     ],
     input: {
       required: {
@@ -997,5 +999,11 @@ export const objectInfoFixture: ObjectInfo = {
       },
       optional: { server: ['LLAMA_SERVER', {}] },
     },
+  },
+  /** ComfyUI's Custom Combo, whose choices are typed on the node and not declared here. */
+  CustomCombo: {
+    display_name: 'Custom Combo',
+    output: ['STRING', 'INT'],
+    input: { required: { choice: ['COMBO', { multiselect: false, options: [] }] } },
   },
 };

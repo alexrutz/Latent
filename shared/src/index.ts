@@ -37,3 +37,4 @@ export * from './videoCut.js';
 export * from './duplicates.js';
 export * from './modules.js';
 export * from './referenceSlots.js';
+export * from './customCombo.js';

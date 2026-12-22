@@ -8,6 +8,12 @@ import type {
   ObjectInfo,
   WidgetValue,
 } from './comfyTypes.js';
+import {
+  CUSTOM_COMBO_CLASS,
+  customComboChoices,
+  isCustomComboInternal,
+  placeCustomCombos,
+} from './customCombo.js';
 import { hasLoraTags } from './loraTags.js';
 import { bypassableNodes, bypassField, isBypassField } from './bypass.js';
 import { imageOffField, isImageOffField, switchableImageNodes } from './imageOff.js';
@@ -827,7 +833,8 @@ function isTitledConstant(
   def: ObjectInfo[string] | undefined,
   inputName: string,
 ): boolean {
-  if (!CONSTANT_NODES.test(node.class_type) || inputName !== 'value') return false;
+  const constant = CONSTANT_NODES.test(node.class_type) && inputName === 'value';
+  if (!constant && node.class_type !== CUSTOM_COMBO_CLASS) return false;
   const title = node._meta?.title?.trim();
   return Boolean(title && title !== node.class_type && title !== def?.display_name?.trim());
 }
@@ -933,6 +940,7 @@ export function buildParamSchema(workflow: ApiWorkflow, objectInfo: ObjectInfo =
     for (const [inputName, value] of Object.entries(node.inputs ?? {})) {
       if (isNodeLink(value)) continue; // wired from another node
       if (!isWidgetValue(value)) continue; // object/array payloads aren't form-editable
+      if (isCustomComboInternal(node.class_type, inputName)) continue;
 
       const spec = findInputSpec(objectInfo, node.class_type, inputName);
       // Known node, but the input isn't in its definition — a stale export or a
@@ -948,6 +956,9 @@ export function buildParamSchema(workflow: ApiWorkflow, objectInfo: ObjectInfo =
         nodeTitle,
       );
       const typed = typeControl(spec, options, value, role);
+      // Its choices are on the node, where the author typed them.
+      const choices = customComboChoices(node);
+      if (choices?.length) Object.assign(typed, { control: 'combo', options: choices });
       const soft = deriveSoftRange(role, inputName, typed.control, typed.min, typed.max, value);
 
       const mainIndex = MAIN_ROLE_ORDER.indexOf(role);
@@ -1352,6 +1363,7 @@ export function applyParams(
 
   // The workflow's own switches last: what one does wins over a field it sets.
   applySwitchValues(next, values, workflow);
+  placeCustomCombos(next);
   return { workflow: next, seeds };
 }
 

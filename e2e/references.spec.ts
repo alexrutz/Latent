@@ -233,6 +233,52 @@ test.describe('the prompt writer', () => {
 });
 
 /**
+ * ComfyUI's Custom Combo: a dropdown whose choices are typed on the node.
+ *
+ * It came up empty, said that Ollama was not answering, and whatever was typed
+ * ran as the first choice, because the position never went along with it.
+ */
+test.describe('a dropdown with choices of its own', () => {
+  test('offers them, and sends the one picked with its place in the list', async ({ page }) => {
+    await resetState();
+    const graph = {
+      ...sd15Txt2Img,
+      '139': {
+        class_type: 'CustomCombo',
+        inputs: { choice: '2', option1: '2', option2: '3', option3: '4', option4: '' },
+        _meta: { title: 'Number of segments' },
+      },
+    };
+    await withApi((ctx) => ctx.post('/api/workflows', { data: { name: 'Long video', graph } }));
+    await open(page, '/');
+    await page.getByRole('button', { name: /^Number of segments/ }).click();
+    const sheet = page.getByRole('dialog', { name: 'Number of segments' });
+    await expect(sheet.getByRole('listitem')).toHaveCount(3);
+    await expect(sheet.getByText(/Ollama/)).toHaveCount(0);
+    await sheet.getByRole('button', { name: '4', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+
+    await page.getByPlaceholder('Describe the image…').fill('four segments please');
+    await page.getByRole('button', { name: /^Generate/ }).click();
+    const mock = await apiRequest.newContext({ baseURL: comfyUrl() });
+    await expect
+      .poll(async () => {
+        const history = (await (await mock.get('/history')).json()) as Record<
+          string,
+          { prompt?: [number, string, Record<string, { inputs: Record<string, unknown> }>] }
+        >;
+        return Object.values(history)
+          .map((entry) => entry.prompt?.[2])
+          .filter((sent) => JSON.stringify(sent ?? {}).includes('four segments please'))
+          .map((sent) => sent?.['139']?.inputs)[0];
+      })
+      .toMatchObject({ choice: '4', index: 2 });
+    await mock.dispose();
+  });
+});
+
+/**
  * The folder browser, and the favourites inside it.
  *
  * Everything the browser lists comes from the ComfyUI machine through Latent's

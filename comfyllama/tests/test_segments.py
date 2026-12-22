@@ -145,7 +145,9 @@ class TestTheShape(unittest.TestCase):
         for name, kind in (("picture_9", "IMAGE"), ("video_3", "IMAGE"),
                            ("video_3_audio", "AUDIO"), ("audio_3", "AUDIO")):
             self.assertEqual(types[name], kind)
-        self.assertEqual(NAMES[-2:], ("full_text", "thinking"))
+        # In the order they were added: a saved wire is a position.
+        self.assertEqual(NAMES[-4:], ("full_text", "thinking", "multiple_segments", "segment_index"))
+        self.assertEqual((types["multiple_segments"], types["segment_index"]), ("BOOLEAN", "INT"))
 
     def test_the_slots_browse_and_the_answer_has_room(self):
         inputs = ReferencePromptWriter.INPUT_TYPES()["required"]
@@ -221,6 +223,12 @@ class TestWriting(WriterTestCase):
         self.assertNotIn(divider(3), system)
         self.assertTrue(question.startswith("a fox\n\nThe whole video is 20.0 seconds long"))
         self.assertIn("in 2 segments of 10.8 seconds each", question)
+
+    def test_the_long_workflows_own_two_settings_come_out_too(self):
+        for segments, several, index in ((1, False, 0), (2, True, 0), (3, True, 1), (4, True, 2)):
+            answer = "\n".join(f"{divider(i)}\nOne." for i in range(1, segments + 1))
+            out, _ = self.run_node(answer, segments=segments)
+            self.assertEqual((out["multiple_segments"], out["segment_index"]), (several, index))
 
     def test_the_overlap_changes_the_timing_and_what_the_llm_is_told(self):
         out, chat = self.run_node(self.TWO, duration=20, segments=2, overlap=0)

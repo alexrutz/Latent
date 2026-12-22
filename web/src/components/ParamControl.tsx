@@ -1011,9 +1011,14 @@ function ComboEditor({ field, value, onChange }: ControlProps) {
    *
    * Two answers, in order of preference: ask the source, and failing that let
    * the name be typed. The node takes a plain string either way.
+   *
+   * Asked only about what can be an Ollama model. Every empty list used to
+   * end up there, and a dropdown for the number of segments in a video said
+   * that Ollama was not answering.
    */
   const dynamic = declared.length === 0;
-  const fetched = useOllamaModels(workflowId, field.nodeId, dynamic);
+  const maybeOllama = /ollama/i.test(field.classType) || field.role === 'model';
+  const fetched = useOllamaModels(workflowId, field.nodeId, dynamic && maybeOllama);
   const options = dynamic ? (fetched.data?.models ?? []) : declared;
 
   const filtered = useMemo(() => {
@@ -1027,8 +1032,9 @@ function ComboEditor({ field, value, onChange }: ControlProps) {
       {dynamic && (
         <div className="space-y-2">
           <label className="block text-xs text-muted">
-            This node names its own choices, so they are read from the server rather than from the
-            workflow. Type one if it is not listed.
+            {maybeOllama
+              ? 'This node names its own choices, so they are read from the server rather than from the workflow. Type one if it is not listed.'
+              : 'ComfyUI does not say what this node’s choices are. Type the one you want, exactly as the node has it.'}
           </label>
           <input
             type="text"
