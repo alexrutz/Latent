@@ -168,6 +168,29 @@ test.describe('reference slots that grow', () => {
     await expect(slots.filter({ hasText: 'Picture 3' })).toHaveCount(0);
     await page.screenshot({ path: 'test-results/120-growing-slots.png' });
   });
+
+  test('shows every slot chosen in App Mode at once, filled or not', async ({ page }) => {
+    await resetState();
+    const slots = [
+      ...Array.from({ length: 9 }, (_, i) => `picture_${i + 1}`),
+      ...Array.from({ length: 3 }, (_, i) => `video_${i + 1}`),
+      ...Array.from({ length: 3 }, (_, i) => `audio_${i + 1}`),
+    ];
+    const chosen = slots.flatMap((slot) => [slot, `use_${slot}`]);
+    const graph = {
+      ...referencePromptWriter,
+      '1': {
+        ...referencePromptWriter['1'],
+        _meta: { pinned: Object.fromEntries(chosen.map((name, at) => [name, at])) },
+      },
+    };
+    await withApi((ctx) => ctx.post('/api/workflows', { data: { name: 'App Mode', graph } }));
+
+    await open(page, '/');
+    await expect(page.getByTestId('image-drop')).toHaveCount(15);
+    await expect(page.getByRole('button', { name: /^Use audio 3/ })).toBeVisible();
+    await page.screenshot({ path: 'test-results/131-app-mode-slots.png', fullPage: true });
+  });
 });
 
 /** comfyllama's prompt writer: the picker's slots, one idea, and two dials. */

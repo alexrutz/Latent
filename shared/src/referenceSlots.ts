@@ -35,6 +35,9 @@ function isFilled(field: ParamField, values: ParamValues): boolean {
  * App Mode left them out — are not counted, so the spare is always one the
  * form can show. A hidden slot takes its `use_…` switch with it, and the
  * first-frame switch only shows once there is a video for it to read.
+ *
+ * What was chosen in App Mode is never hidden, empty or not: choosing it there
+ * says it belongs on the form, and that is a clearer answer than any rule here.
  */
 export function hiddenReferenceSlots(schema: ParamSchema, values: ParamValues): Set<string> {
   const hidden = new Set<string>();
@@ -60,16 +63,18 @@ export function hiddenReferenceSlots(schema: ParamSchema, values: ParamValues): 
       videoFilled.add(slots[0]!.field.nodeId);
     }
     for (const slot of slots.slice(lastFilled + 2)) {
+      if (slot.field.pinned !== undefined) continue;
       hidden.add(slot.field.id);
       const toggle = byId.get(`${slot.field.nodeId}.use_${slot.field.inputName}`);
-      if (toggle) hidden.add(toggle.id);
+      if (toggle && toggle.pinned === undefined) hidden.add(toggle.id);
     }
   }
 
   for (const field of schema.fields) {
     if (
       !REFERENCE_PICKER_CLASSES.has(field.classType) ||
-      field.inputName !== 'first_frame_as_picture'
+      field.inputName !== 'first_frame_as_picture' ||
+      field.pinned !== undefined
     )
       continue;
     // Only where the node's videos are fields at all: a video wired in from

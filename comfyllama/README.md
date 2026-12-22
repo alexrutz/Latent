@@ -147,7 +147,7 @@ appears; clear the last one and the spare slots go away again. The first-frame
 switch only shows once a video is chosen. Only the drawing changes. Every slot
 is still on the node, in the same order, and still saved, so older workflows,
 the API and Latent read the node exactly as before. Latent's form grows the
-same way.
+same way, except for slots you chose in App Mode: those always show.
 
 It does not condition anything and it does not replace the stock node: it loads
 files and hands them over, which is the whole job.

@@ -78,6 +78,21 @@ describe('reference picker slots that grow as they are filled', () => {
     expect(hidden.has('1.picture_3')).toBe(true);
   });
 
+  it('shows every slot and switch chosen in App Mode, empty or not', () => {
+    const chosen = ['picture_1', 'picture_2', 'picture_3', 'use_picture_3', 'use_video_2'];
+    const graph = picker();
+    graph['1']!._meta = {
+      pinned: Object.fromEntries(
+        [...chosen, 'first_frame_as_picture'].map((name, at) => [name, at]),
+      ),
+    };
+    const shown = shownSlots(graph);
+    expect(shown).toEqual(expect.arrayContaining([...chosen, 'first_frame_as_picture']));
+    // What was not chosen still waits its turn.
+    expect(shown).not.toContain('picture_4');
+    expect(shown).not.toContain('video_2');
+  });
+
   it('leaves every other node alone', () => {
     const schema = buildParamSchema(
       { '1': { class_type: 'LoadImageFromFolder', inputs: { image: '' } } } as ApiWorkflow,
