@@ -110,7 +110,7 @@ export function registerScriptRoutes(app: FastifyInstance, ctx: AppContext): voi
       }
 
       try {
-        const answer = await client.complete(
+        const { answer } = await client.complete(
           WRITER_SYSTEM,
           body.mode === 'prompts'
             ? promptsRequest(script)

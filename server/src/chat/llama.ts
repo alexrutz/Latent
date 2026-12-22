@@ -1400,7 +1400,7 @@ export class LlamaClient {
       /** What arrives, as it does, for somebody watching. */
       emit?: (event: ChatStreamEvent) => void;
     } = {},
-  ): Promise<string> {
+  ): Promise<{ answer: string; thinking: string }> {
     const body = {
       ...(this.settings.model ? { model: this.settings.model } : {}),
       messages: [
@@ -1441,12 +1441,18 @@ export class LlamaClient {
     }
 
     let answer = '';
+    let thinking = '';
     for await (const event of readStream(response.body, this.settings.thinking)) {
       options.emit?.(event);
       if (event.type === 'content') answer += event.text;
+      if (event.type === 'thinking') thinking += event.text;
+      if (event.type === 'wasThinking') {
+        if (this.settings.thinking) thinking += answer;
+        answer = '';
+      }
       if (event.type === 'error') throw new LlamaError(event.message);
     }
-    return answer;
+    return { answer, thinking };
   }
 }
 
@@ -1558,6 +1564,7 @@ async function* readStream(
 const THINK_TAGS: { open: string; close: string }[] = [
   { open: '<|channel>thought', close: '<channel|>' },
   { open: '<think>', close: '</think>' },
+  { open: '[THINK]', close: '[/THINK]' },
   { open: '<thought>', close: '</thought>' },
   { open: '<reasoning>', close: '</reasoning>' },
 ];
@@ -1596,7 +1603,15 @@ export function inlineReasoning(thinking: boolean) {
 
       for (;;) {
         const inside = open;
-        const tags = inside >= 0 ? [THINK_TAGS[inside]!.close] : THINK_TAGS.map((tag) => tag.open);
+        /*
+         * Outside, an end counts as well as a beginning. Several templates open
+         * the block themselves, and some builds of llama-server then send what
+         * follows without the tag: all there is to see is where it ends.
+         */
+        const tags =
+          inside >= 0
+            ? [THINK_TAGS[inside]!.close]
+            : [...THINK_TAGS.map((tag) => tag.open), ...THINK_TAGS.map((tag) => tag.close)];
 
         // The earliest of the tags we are watching for, so two families in one
         // buffer are handled in the order they actually appear.
@@ -1613,6 +1628,10 @@ export function inlineReasoning(thinking: boolean) {
         if (at >= 0) {
           yield* emit(carry.slice(0, at));
           carry = carry.slice(at + tags[which]!.length);
+          if (inside < 0 && which >= THINK_TAGS.length) {
+            yield { type: 'wasThinking' };
+            continue;
+          }
           open = inside >= 0 ? -1 : which;
           // Gemma's opener is followed by a newline that belongs to the token
           // rather than to the reasoning.

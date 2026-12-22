@@ -586,7 +586,7 @@ export function registerModuleRoutes(
       const client = new LlamaClient(toConfig(active), ctx.store.getSettings().chat);
       try {
         const maxTokens = Number(request.body?.maxTokens);
-        const text = await client.complete(
+        const { answer: text } = await client.complete(
           typeof request.body?.system === 'string'
             ? request.body.system
             : 'You are a helpful assistant.',

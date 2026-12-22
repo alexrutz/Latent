@@ -306,6 +306,15 @@ describe('pulling reasoning out of the content stream', () => {
     });
   });
 
+  it('says so when only the end of it was marked', () => {
+    const splitter = inlineReasoning(true);
+    expect([...splitter.push('quiet and blue</th'), ...splitter.push('ink>A harbour.')]).toEqual([
+      { type: 'content', text: 'quiet and blue' },
+      { type: 'wasThinking' },
+      { type: 'content', text: 'A harbour.' },
+    ]);
+  });
+
   /** An unclosed block is what a stream cut off mid-thought looks like. */
   it('flushes an unterminated block at the end', () => {
     expect(run(['<think>half a thou'])).toEqual({ thinking: 'half a thou', content: '' });

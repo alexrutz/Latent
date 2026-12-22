@@ -67,12 +67,21 @@ test.describe('a chat about a video', () => {
     const text =
       '=== SHARED ===\npeople: The woman in <Picture 1>.\n=== SEGMENT 1 ===\n' +
       'She walks up to the door. Her hand lifts the key.\n=== SEGMENT 2 ===\nThe key turns.';
-    await script({ content: text, holdMs: 1200 });
+    await script({ reasoning: 'The key is in her left hand.', content: text, holdMs: 1200 });
     await page.getByRole('button', { name: 'Write the text' }).click();
     await expect(page.getByTestId('writing-text')).toContainText(/Writing: \d+ words/);
     await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
+    const thinking = page.getByRole('button', { name: /Thinking/ });
+    await thinking.click();
+    await expect(page.getByTestId('thinking-body')).toHaveText('The key is in her left hand.');
     const strip = page.getByTestId('video-text');
     await expect(strip).toContainText('20 s in 2 segments');
+    // Folded away beside the text once that is done, and not part of it.
+    await expect(page.getByTestId('writing-text')).toHaveCount(0);
+    await expect(page.getByTestId('thinking-body')).toHaveCount(0);
+    await thinking.click();
+    await expect(page.getByTestId('thinking-body')).toHaveText('The key is in her left hand.');
+    await page.screenshot({ path: 'test-results/94-video-thinking.png' });
 
     // Only what is asked for changes, and it can be seen and taken back.
     await script(

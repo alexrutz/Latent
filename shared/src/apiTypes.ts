@@ -2421,6 +2421,8 @@ export interface ChatToolResult {
 export type ChatStreamEvent =
   | { type: 'thinking'; text: string }
   | { type: 'content'; text: string }
+  /** All the content so far was reasoning after all: only its end was marked. */
+  | { type: 'wasThinking' }
   | { type: 'tool'; call: ChatToolCall }
   | { type: 'done'; messageId: string }
   | { type: 'error'; message: string };

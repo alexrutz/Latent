@@ -150,6 +150,10 @@ export async function runTurn(
     })) {
       if (event.type === 'content') message.content += event.text;
       if (event.type === 'thinking') thinking += event.text;
+      if (event.type === 'wasThinking') {
+        if (settings.thinking) thinking += message.content;
+        message.content = '';
+      }
       if (event.type === 'tool') {
         if (event.call.tool === 'update_plan') {
           /*

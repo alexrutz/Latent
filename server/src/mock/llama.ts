@@ -17,6 +17,8 @@ export interface ScriptedReply {
   content?: string;
   /** Wrapped in `<think>` tags inside the content, as some builds do. */
   inlineThinking?: string;
+  /** Ended by a tag that never began, as builds that swallow the opening one send it. */
+  endedThinking?: string;
   /** Wrapped in Gemma 4's thought channel, which leaks into content routinely. */
   channelThinking?: string;
   toolCall?: { name: string; arguments: unknown };
@@ -96,6 +98,9 @@ export function createMockLlama(
       frame({ content: '<thi' });
       frame({ content: `nk>${script.inlineThinking}</th` });
       frame({ content: 'ink>' });
+    }
+    if (script.endedThinking) {
+      for (const chunk of split(`${script.endedThinking}</think>`)) frame({ content: chunk });
     }
     if (script.channelThinking) {
       // Gemma 4's channel token, straddled the same way — and with the newline

@@ -20,6 +20,7 @@ import { api, browseThumbUrl } from '../api/client';
 import { useChatStore } from '../state/chat';
 import { FolderImagePicker } from './FolderImagePicker';
 import { PromptDiff, promptChanged } from './PromptDiff';
+import { ThinkingBlock } from './ThinkingBlock';
 import { Button, cn, ErrorNote, Sheet, Spinner } from './ui';
 
 /**
@@ -401,21 +402,28 @@ export function AddMedia({ open, onClose }: { open: boolean; onClose: () => void
 /* ------------------------------------------------------------------ */
 
 /** The text being written, as a sign of life rather than something to read. */
-export function WritingText({ text }: { text: string }) {
+export function WritingText({ text, thinking }: { text: string; thinking: string }) {
   return (
-    <div
-      data-testid="writing-text"
-      className="rounded-xl border border-line bg-surface px-3 py-2 text-xs text-muted"
-    >
-      <div className="flex items-center gap-2">
-        <Spinner className="size-3" />
-        <span>
-          {text === '' ? 'Getting ready to write the text…' : `Writing: ${wordCount(text)} words`}
-        </span>
+    <div className="space-y-1">
+      {thinking !== '' && <ThinkingBlock text={thinking} live={text === ''} />}
+      <div
+        data-testid="writing-text"
+        className="rounded-xl border border-line bg-surface px-3 py-2 text-xs text-muted"
+      >
+        <div className="flex items-center gap-2">
+          <Spinner className="size-3" />
+          <span>
+            {text !== ''
+              ? `Writing: ${wordCount(text)} words`
+              : thinking !== ''
+                ? 'Thinking the text through…'
+                : 'Getting ready to write the text…'}
+          </span>
+        </div>
+        {text !== '' && (
+          <p className="mt-1 max-h-16 overflow-hidden break-words opacity-60">{text.slice(-240)}</p>
+        )}
       </div>
-      {text !== '' && (
-        <p className="mt-1 max-h-16 overflow-hidden break-words opacity-60">{text.slice(-240)}</p>
-      )}
     </div>
   );
 }

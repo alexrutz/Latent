@@ -367,6 +367,28 @@ export function changeSentences(
   };
 }
 
+/** Where a text begins that is one plain prompt: H3's sections, the first it has. */
+const OPENINGS = [
+  /^[ \t>*#`]*subject_definitions[ \t*`]*:/gim,
+  /^[ \t>*#`]*(?:integrated_multimodal|detailed)_description[ \t*`]*:/gim,
+];
+const SHARED_LINE = /^[ \t>*#`]*={2,}[ \t]*SHARED\b[^\n]*$/gim;
+
+/**
+ * What a model wrote before the text itself, apart from the text.
+ *
+ * Some think aloud without marking it. The last beginning counts, as thinking
+ * aloud may well try one out first.
+ */
+export function splitPreamble(answer: string, segments: number): { before: string; text: string } {
+  for (const opening of segments > 1 ? [SHARED_LINE] : OPENINGS) {
+    const at = [...answer.matchAll(opening)].at(-1)?.index;
+    if (at === undefined) continue;
+    return { before: answer.slice(0, at).trim(), text: answer.slice(at).trim() };
+  }
+  return { before: '', text: answer.trim() };
+}
+
 /** How many words, for saying how long the text is. */
 export function wordCount(text: string): number {
   return text.split(/\s+/).filter((word) => /\w/.test(word)).length;

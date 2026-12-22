@@ -264,6 +264,37 @@ describe('working out a video', () => {
     expect(words(asked().messages.at(-1)!.content)).toContain('Her hand lifts, and stops.');
   });
 
+  it('keeps the reasoning beside the text and out of it, marked or not', async () => {
+    const chat = await start();
+    await ask(`${chat.at}/plan`, 'PATCH', { seconds: 20 });
+    const aloud = 'First, === SHARED ===\n=== SHARED ===\npeople: a man? No.';
+    llama.script(
+      { reasoning: 'She needs a door.', content: TWO },
+      // Only its end is marked, and then some that is not marked at all.
+      { endedThinking: 'Which door?', content: `${aloud}\n\n${TWO}` },
+    );
+    for (const thinking of ['She needs a door.', `Which door?\n\n${aloud}`]) {
+      const { video, messages } = await chat.write();
+      expect(video.text!.text).toBe(TWO);
+      expect(messages.at(-1)).toMatchObject({ role: 'note', thinking });
+    }
+
+    // The same when it was asked for in words, and in an ordinary reply.
+    llama.script(
+      { toolCall: { name: 'write_text', arguments: { change: 'Slower.' } } },
+      { reasoning: 'Sentence three.', content: '[3] Her hand lifts, slowly.' },
+      { endedThinking: 'They are done.', content: 'Shall we make it?' },
+    );
+    expect((await chat.say('slower')).messages.at(-1)).toMatchObject({
+      role: 'tool',
+      thinking: 'Sentence three.',
+    });
+    expect((await chat.say('good')).messages.at(-1)).toMatchObject({
+      content: 'Shall we make it?',
+      thinking: 'They are done.',
+    });
+  });
+
   it('generates with the media, the length and the text, and leaves the form alone', async () => {
     const chat = await start();
     await chat.add('output/monday/first.png');

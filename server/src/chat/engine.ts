@@ -742,6 +742,12 @@ class Runner {
     } else if (event.type === 'thinking' && this.partial) {
       this.partial.thinking += event.text;
       this.emit({ type: 'thinking', text: event.text });
+    } else if (event.type === 'wasThinking' && this.partial) {
+      const { content, thinking } = this.partial;
+      const shown = this.ctx.store.getSettings().chat.thinking;
+      this.partial = { content: '', thinking: shown ? thinking + content : thinking };
+      // What is already on screen has to move, which no delta can say.
+      this.emit({ type: 'sync', run: this.run, partial: this.partial });
     }
     // A tool call is not a delta anybody draws: it becomes either a dialog
     // or a queued render, and both of those are run-state changes.
@@ -791,6 +797,7 @@ class Runner {
           // An answer to what they said; without that, only a line for the screen.
           role: change ? 'assistant' : 'note',
           content: done.summary,
+          ...(done.thinking ? { thinking: done.thinking } : {}),
           createdAt: Date.now(),
         });
         this.emit({ type: 'message', messageId: '' });
@@ -832,6 +839,7 @@ class Runner {
         this.settleCall(messageId, {
           decision: done.summary ? 'accepted' : 'rejected',
           note: done.summary ?? `The text was not written. ${done.error ?? 'It was stopped.'}`,
+          ...(done.thinking ? { thinking: done.thinking } : {}),
         });
         if (over()) return;
         return finish(done.error ? { error: done.error } : {});
@@ -851,19 +859,17 @@ class Runner {
   private async writeVideoText(
     controller: AbortController,
     change: string,
-  ): Promise<{ summary?: string; error?: string }> {
+  ): Promise<{ summary?: string; thinking?: string; error?: string }> {
     const client = llamaClient(this.ctx);
     if (!client) {
       return { error: 'No model server chosen yet. Add one under Connections in Settings.' };
     }
     try {
-      return {
-        summary: await writeText(this.ctx, client, this.chatId, {
-          change,
-          signal: controller.signal,
-          emit: this.forward,
-        }),
-      };
+      return await writeText(this.ctx, client, this.chatId, {
+        change,
+        signal: controller.signal,
+        emit: this.forward,
+      });
     } catch (error) {
       if (controller.signal.aborted) return {};
       return { error: error instanceof Error ? error.message : 'The text could not be written.' };
@@ -1003,6 +1009,8 @@ class Runner {
       decision: ChatToolResult['decision'];
       blocks?: ProposedBlock[];
       note?: string;
+      /** What the model thought while it carried the call out. */
+      thinking?: string;
       generationId?: string;
       prompt?: string;
     },
@@ -1030,6 +1038,7 @@ class Runner {
       role: 'tool',
       content: summary,
       toolCall: message.toolCall,
+      ...(input.thinking ? { thinking: input.thinking } : {}),
       // The run this decision started, so its pictures land in the transcript
       // at the point they were asked for rather than only in the gallery.
       ...(input.generationId ? { generationId: input.generationId } : {}),

@@ -14,6 +14,7 @@ import {
   planMark,
   segmentsFor,
   textIsBehind,
+  splitPreamble,
   toH3Labels,
   unusedMedia,
   wordCount,
@@ -533,21 +534,22 @@ export interface WriteOptions {
 /**
  * Write the text, or the part of it that is to be different.
  *
- * Gives back a sentence about what was done. Throws with one fit to show.
+ * Gives back a sentence about what was done, and what the model thought on the
+ * way. Throws with a sentence fit to show.
  */
 export async function writeText(
   ctx: AppContext,
   client: LlamaClient,
   chatId: string,
   options: WriteOptions,
-): Promise<string> {
+): Promise<{ summary: string; thinking: string }> {
   const chat = ctx.store.getChat(chatId);
   if (!chat) throw new Error('No such conversation');
   const video = ctx.store.getVideoChat(chatId);
   const media = (await mediaParts(ctx, client, video.media)).map((part) =>
     part.text ? { ...part, text: bracketNames(part.text, video.media) } : part,
   );
-  const ask = (system: string, asked: string[]) => {
+  const ask = async (system: string, asked: string[]) => {
     const question = bracketNames(asked.filter(Boolean).join('\n\n'), video.media);
     return withRetry(media, (parts) =>
       client.complete(
@@ -567,7 +569,7 @@ export async function writeText(
 
   if (options.change && video.text) {
     const { text } = video.text;
-    const answer = await ask(EDITOR, [
+    const { answer, thinking } = await ask(EDITOR, [
       `THE CARD\n${card(video)}`,
       video.media.length > 0 ? `REFERENCE MEDIA\n${mediaList(video)}` : '',
       `THE TEXT\n${numberSentences(text)}`,
@@ -584,7 +586,10 @@ export async function writeText(
       );
     }
     saveText(ctx, chatId, done.text, planMark(video));
-    return `Changed the text in ${done.changes} place${done.changes === 1 ? '' : 's'}.`;
+    return {
+      summary: `Changed the text in ${done.changes} place${done.changes === 1 ? '' : 's'}.`,
+      thinking,
+    };
   }
 
   const overlap = Number(setting(targetOf(ctx, video.workflowId), 'overlap') ?? Number.NaN);
@@ -601,7 +606,7 @@ export async function writeText(
   }
 
   const said = whatWasSaid(chat.messages);
-  const answer = await ask(writer.system, [
+  const { answer, thinking } = await ask(writer.system, [
     'The idea has been worked out in a conversation. This is what was decided:',
     // Its own length is the wish; what the segments come to is in the facts.
     PLAN_LINES.filter((line) => video.plan[line.key].trim() !== '')
@@ -617,7 +622,11 @@ export async function writeText(
     'What was left open is yours to choose. Write in English, whatever language the conversation is in, except for words that are spoken or can be read.',
   ]);
 
-  const text = bracketNames(answer.replace(/^[ \t]*```[\w-]*[ \t]*$\n?/gm, '').trim(), video.media);
+  const { before, text: written } = splitPreamble(
+    answer.replace(/^[ \t]*```[\w-]*[ \t]*$\n?/gm, ''),
+    made.segments,
+  );
+  const text = bracketNames(written, video.media);
   const { missing } = await lacks(text || ' ', made);
   if (text === '' || missing.length > 0) {
     throw new Error(
@@ -632,16 +641,19 @@ export async function writeText(
     text: { text, ...made, previous: now.text?.text ?? null, from: planMark(video) },
   }));
   const unused = unusedMedia(text, video.media);
-  return `Wrote the text: ${wordCount(text)} words, ${writer.about}.${
-    unused.length > 0 ? ` It does not use ${unused.join(' and ')}.` : ''
-  }`;
+  return {
+    summary: `Wrote the text: ${wordCount(text)} words, ${writer.about}.${
+      unused.length > 0 ? ` It does not use ${unused.join(' and ')}.` : ''
+    }`,
+    thinking: [thinking.trim(), before].filter(Boolean).join('\n\n'),
+  };
 }
 
 /** Try with the media, and once more without if the server takes none. */
-async function withRetry(
+async function withRetry<Answer>(
   media: ContentPart[],
-  ask: (parts: ContentPart[]) => Promise<string>,
-): Promise<string> {
+  ask: (parts: ContentPart[]) => Promise<Answer>,
+): Promise<Answer> {
   try {
     return await ask(media);
   } catch (error) {

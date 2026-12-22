@@ -11,6 +11,7 @@ import {
   numberSentences,
   openLines,
   planMark,
+  splitPreamble,
   segmentsFor,
   textIsBehind,
   textParts,
@@ -161,6 +162,18 @@ non_diegetic_music: [3] N/A
     ]) {
       expect(changeSentences(TEXT, answer), answer).toBeNull();
     }
+  });
+});
+
+describe('thinking aloud before the text', () => {
+  it('is told apart from it, even when it tried a beginning', () => {
+    const aloud = 'Let me see.\n=== SHARED ===\npeople: maybe a man?\nNo.';
+    expect(splitPreamble(`${aloud}\n\n${TEXT}`, 2)).toEqual({ before: aloud, text: TEXT });
+    const one = 'integrated_multimodal_description: [Shot 1] A fox.';
+    expect(splitPreamble(`Fine.\n${one}`, 1)).toEqual({ before: 'Fine.', text: one });
+    const six = `subject_definitions: <Subject 1>.\n\ndetailed_description: She walks.`;
+    expect(splitPreamble(six, 1)).toEqual({ before: '', text: six });
+    expect(splitPreamble('A fox runs.', 1)).toEqual({ before: '', text: 'A fox runs.' });
   });
 });
 
