@@ -994,7 +994,12 @@ export function buildParamSchema(workflow: ApiWorkflow, objectInfo: ObjectInfo =
         label: panel ? nodeTitle : labelFor(inputName, role),
         role,
         control: typed.control,
-        defaultValue: value,
+        // A switch saved empty takes what its node declares. Sent on as it is,
+        // ComfyUI reads it as off, and a reference is gone without a word.
+        defaultValue:
+          value === null && typed.control === 'boolean' && typeof options.default === 'boolean'
+            ? options.default
+            : value,
         ...(typed.options ? { options: typed.options } : {}),
         ...(typed.numericOptions ? { numericOptions: true } : {}),
         ...(typed.min !== undefined ? { min: typed.min } : {}),
@@ -1292,6 +1297,7 @@ function coerce(field: ParamField, value: WidgetValue): WidgetValue {
     }
     case 'boolean':
       if (typeof value === 'boolean') return value;
+      if (value === null || value === undefined || value === '') return field.defaultValue === true;
       return value === 'true' || value === 1;
     case 'combo': {
       if (value === null || value === undefined) return field.defaultValue;
@@ -1357,7 +1363,9 @@ export function applyParams(
       continue;
     }
 
-    if (!(field.id in values)) continue;
+    // Untouched, it stays as it was — unless it is a switch saved empty.
+    const lost = field.control === 'boolean' && node.inputs[field.inputName] === null;
+    if (!(field.id in values) && !lost) continue;
     node.inputs[field.inputName] = coerce(field, values[field.id] ?? field.defaultValue);
   }
 

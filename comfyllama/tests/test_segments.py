@@ -312,6 +312,15 @@ class TestTheMedia(WriterTestCase):
                          [("<Picture 1>", "a.png"), ("<Picture 2>", "c.png")])
         self.assertIn("The references are: <Picture 1>, <Picture 2>.", chat.call_args.args[2])
 
+    def test_it_says_which_media_it_sends_on(self):
+        with mock.patch("comfyllama.nodes.segments._tell") as tell:
+            self.run_node("One.", picture_1=self.picture("a.png", (64, 32)),
+                          picture_2=self.picture("b.png", (16, 16)), use_picture_2=False)
+            self.run_node("One.")
+        said, nothing = (call.args[1] for call in tell.call_args_list)
+        self.assertIn("Media sent on: <Picture 1> (a.png). Switched off: picture_2.", said)
+        self.assertIn("Media sent on: none.", nothing)
+
     def test_a_clip_comes_out_and_its_first_frame_fills_picture_1(self):
         write_clip(os.path.join(self.root, "walk.mp4"), seconds=1.0, fps=24)
         out, _ = self.run_node("One.", video_2=f"{self.key}/walk.mp4")

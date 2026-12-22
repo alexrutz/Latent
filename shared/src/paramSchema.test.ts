@@ -13,6 +13,7 @@ import {
 } from './paramSchema.js';
 import { objectInfoFixture } from './fixtures/objectInfo.js';
 import {
+  referencePromptWriter,
   combinedConditioning,
   img2img,
   loadImageFromFolder,
@@ -24,7 +25,7 @@ import {
   unknownCustomNodes,
   upscale,
 } from './fixtures/workflows.js';
-import type { ParamField, ParamRole } from './paramTypes.js';
+import type { ParamField, ParamRole, ParamValues } from './paramTypes.js';
 
 const build = (wf: Parameters<typeof buildParamSchema>[0]) =>
   buildParamSchema(wf, objectInfoFixture);
@@ -430,6 +431,19 @@ describe('applyParams', () => {
     const { workflow } = applyParams(sd15Txt2Img, schema, { '3.steps': 999999, '3.cfg': -5 });
     expect(workflow['3']?.inputs.steps).toBe(10000);
     expect(workflow['3']?.inputs.cfg).toBe(0);
+  });
+
+  it('reads a switch that arrives empty as what its node declares, not as off', () => {
+    const graph = structuredClone(referencePromptWriter);
+    graph['1']!.inputs.use_picture_1 = null as unknown as boolean;
+    const form = build(graph);
+    const sent = (values: ParamValues) => applyParams(graph, form, values).workflow['1']?.inputs;
+    expect(sent({})?.use_picture_1).toBe(true);
+    expect(sent({ '1.use_picture_1': '', '1.use_picture_2': '' })).toMatchObject({
+      use_picture_1: true,
+      use_picture_2: true,
+    });
+    expect(sent({ '1.use_picture_1': false })?.use_picture_1).toBe(false);
   });
 
   it('falls back to the default when a value cannot be parsed', () => {

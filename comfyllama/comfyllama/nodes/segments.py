@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from collections import OrderedDict
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
@@ -525,12 +526,12 @@ class ReferencePromptWriter:
     def write(self, prompt: str = "", duration: float = 10.0, segments: int = 1,
               overlap: int = DEFAULT_OVERLAP, unique_id: Any = None, **kwargs):
         timing = plan_timing(duration, segments, overlap)
-        _tell(unique_id, timing.describe())
 
         *media, references = MiniMaxH3ReferencePicker().pick(**{
             "video_fps": TARGET_FPS, "video_seconds": MAX_VIDEO_SECONDS,
             **_picker_values(kwargs),
         })
+        _tell(unique_id, f"{timing.describe()}\n{describe_media(references, kwargs)}")
         width, height = _size(media[0], kwargs)
         texts, full_text, thought = self._ask(prompt, timing, references, kwargs)
         # Past the count there is nothing to say, and nothing is what goes out.
@@ -635,6 +636,20 @@ class ReferencePromptWriter:
             "The LLM's answer has no prompt for segment "
             f"{', '.join(missing)}, twice in a row. It began: "
             f"{text[:300] or '(nothing at all)'}")
+
+
+def describe_media(references: List[Dict[str, Any]], kwargs: Dict[str, Any]) -> str:
+    """What goes out on the media outputs, and what was chosen but stays behind."""
+    sent = []
+    for entry in references:
+        sound = f" with {entry['audio_label']}" if entry.get("audio_label") else ""
+        name = os.path.basename(str(entry.get("name") or ""))
+        sent.append(f"{entry['label']}{sound}" + (f" ({name})" if name else ""))
+    text = "Media sent on: " + (", ".join(sent) if sent else "none") + "."
+    left = [f"{name}_{index}" for name, _, index, _ in SLOTS
+            if str(kwargs.get(f"{name}_{index}") or "").strip()
+            and not kwargs.get(f"use_{name}_{index}", True)]
+    return text + (f" Switched off: {', '.join(left)}." if left else "")
 
 
 def _size(picture: Any, kwargs: Dict[str, Any]) -> Tuple[int, int]:
