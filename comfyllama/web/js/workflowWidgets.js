@@ -96,9 +96,6 @@ export function showWidget(widget, visible) {
 	if (!widget) {
 		return;
 	}
-	// Newer frontends honour `hidden` on their own; the type swap covers the
-	// older ones that draw every widget unconditionally.
-	widget.hidden = !visible;
 	if (!visible) {
 		if (widget.type !== HIDDEN_TYPE) {
 			widget.originalType = widget.type;
@@ -121,4 +118,9 @@ export function showWidget(widget, visible) {
 			widget.inputEl.style.display = "";
 		}
 	}
+	// Newer frontends honour `hidden` on their own; the type swap covers the
+	// older ones that draw every widget unconditionally. After the swap, not
+	// before: ComfyUI's editor ignores `hidden = false` on a widget whose type
+	// it does not know, and a slot then took two tries to appear.
+	widget.hidden = !visible;
 }

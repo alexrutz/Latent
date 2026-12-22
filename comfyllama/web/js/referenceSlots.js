@@ -75,9 +75,14 @@ export function shownUpTo(node) {
  * `show(widget, visible)` does the hiding, so the frontend-specific part stays
  * with the caller. A slot's path, switch and Browse button go together. The
  * first-frame switch only means something with a video, so it goes with them.
+ *
+ * The node gets taller or shorter by the slots that came or went, so the room
+ * somebody gave the text boxes stays. `loading` keeps the height as saved: that
+ * one was already measured with these slots on screen.
  */
-export function fitReferenceSlots(node, show) {
+export function fitReferenceSlots(node, show, loading = false) {
 	if (!node.widgets) return;
+	const before = node.computeSize?.()[1];
 	const upTo = shownUpTo(node);
 	const byName = new Map(node.widgets.map((widget) => [widget.name, widget]));
 	for (const widget of node.widgets) {
@@ -94,6 +99,8 @@ export function fitReferenceSlots(node, show) {
 	show(byName.get("first_frame_as_picture"), anyVideo);
 
 	if (node.computeSize && node.setSize && node.size) {
-		node.setSize([node.size[0], node.computeSize()[1]]);
+		const needed = node.computeSize()[1];
+		const change = loading ? 0 : needed - before;
+		node.setSize([node.size[0], Math.max(needed, node.size[1] + change)]);
 	}
 }

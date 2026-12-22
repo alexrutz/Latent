@@ -12,9 +12,30 @@ import shutil
 import subprocess
 import unittest
 from pathlib import Path
+from urllib.parse import urljoin
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web" / "js"
+
+
+class TestTheScriptsLoad(unittest.TestCase):
+    def test_comfyui_scripts_are_imported_from_where_comfyui_serves_them(self):
+        """`/scripts/…`, seen from `/extensions/<folder>/js/<file>`.
+
+        One level short, the import is a 404, and the browser then drops the
+        whole script without a word in the editor: no Browse buttons, no slots
+        that grow, no "fetch models".
+        """
+        entry = (ROOT / "__init__.py").read_text(encoding="utf-8")
+        served = (ROOT / re.search(r'WEB_DIRECTORY = "(.+)"', entry).group(1)).resolve()
+        found = 0
+        for path in served.rglob("*.js"):
+            url = "http://comfy/extensions/comfyllama/" + path.relative_to(served).as_posix()
+            for target in re.findall(r'from "([^"]*scripts/[^"]+)"', path.read_text("utf-8")):
+                found += 1
+                self.assertTrue(urljoin(url, target).startswith("http://comfy/scripts/"),
+                                f"{path.name}: {target} is {urljoin(url, target)}")
+        self.assertGreater(found, 0)
 
 
 class TestButtonsStayOutOfTheWorkflow(unittest.TestCase):

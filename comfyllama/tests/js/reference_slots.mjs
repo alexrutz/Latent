@@ -85,4 +85,16 @@ node.inputs.push({ name: 'picture_1', widget: { name: 'picture_1' }, link: 4 });
 fitReferenceSlots(node, showWidget);
 assert.equal(shownUpTo(node).picture, 2);
 
+// Room given to the text boxes stays, whatever comes and goes.
+const roomy = node.computeSize()[1] + 300;
+node.size = [300, roomy];
+fitReferenceSlots(node, showWidget, true);
+assert.equal(node.size[1], roomy, 'a workflow opens at the height it was saved with');
+byName(node, 'picture_2').value = 'input/b.png';
+fitReferenceSlots(node, showWidget);
+assert.ok(node.size[1] > roomy, 'taller by the slot that came');
+byName(node, 'picture_2').value = '';
+fitReferenceSlots(node, showWidget);
+assert.equal(node.size[1], roomy, 'and back');
+
 console.log('ok');

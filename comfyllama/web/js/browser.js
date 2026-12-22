@@ -1,5 +1,5 @@
-import { app } from "../../scripts/app.js";
-import { api } from "../../scripts/api.js";
+import { app } from "../../../scripts/app.js";
+import { api } from "../../../scripts/api.js";
 import { keepOutOfWorkflow, repairNullsOnConfigure, showWidget } from "./workflowWidgets.js";
 import { browseLabel, fitReferenceSlots, growsSlots } from "./referenceSlots.js";
 
@@ -555,7 +555,7 @@ app.registerExtension({
 			const onConfigure = nodeType.prototype.onConfigure;
 			nodeType.prototype.onConfigure = function () {
 				const result = onConfigure?.apply(this, arguments);
-				fitReferenceSlots(this, showWidget);
+				fitReferenceSlots(this, showWidget, true);
 				return result;
 			};
 			const onConnectionsChange = nodeType.prototype.onConnectionsChange;

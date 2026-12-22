@@ -1,4 +1,4 @@
-import { keepOutOfWorkflow, inputDefaults, repairNullsOnConfigure } from '../../web/js/workflowWidgets.js';
+import { keepOutOfWorkflow, inputDefaults, repairNullsOnConfigure, showWidget } from '../../web/js/workflowWidgets.js';
 import assert from 'node:assert/strict';
 const nodeData = { input: {
   required: { video_fps: ['INT', { default: 24 }], mode: [['a', 'b'], {}] },
@@ -27,4 +27,14 @@ assert.equal(node.widgets[2].value, 'output/x.png');
 assert.equal(node.widgets[0].value, 30);
 assert.equal(node.widgets[4].serialize, false);
 assert.equal(node.widgets[4].options.serialize, false);
+
+// ComfyUI's editor ignores `hidden = false` while the type is one it does not
+// know, so the type has to be back before the widget is told to show.
+let shown = true;
+const picky = { type: 'text', get hidden() { return !shown; }, set hidden(v) { if (v || this.type === 'text') shown = !v; } };
+showWidget(picky, false);
+assert.equal(picky.hidden, true);
+showWidget(picky, true);
+assert.equal(picky.type, 'text');
+assert.equal(picky.hidden, false, 'shown on the first try');
 console.log('ok');
