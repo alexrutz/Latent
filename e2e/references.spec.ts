@@ -109,14 +109,11 @@ test.describe('uploading a reference clip', () => {
     await expect(sound.getByText(/this slot takes/)).toHaveCount(0);
     await expect(sound.getByText(/_memo\.m4a$/).first()).toBeVisible();
 
-    // An empty slot's buttons keep to one row too: Upload is no wider than Replace.
-    const empty = page.getByTestId('image-drop').filter({ hasText: 'Picture 2' });
-    const tops = await Promise.all(
-      ['Upload', 'Browse folders', 'Bypass'].map(async (name) =>
-        Math.round((await empty.getByRole('button', { name, exact: true }).boundingBox())!.y),
-      ),
-    );
-    expect(new Set(tops).size).toBe(1);
+    // Picture 2 has no switch in this workflow. A Bypass could only take out the
+    // whole node, every other reference with it, so there is none.
+    const switchless = page.getByTestId('image-drop').filter({ hasText: 'Picture 2' });
+    await expect(switchless.getByRole('button', { name: 'Browse folders' })).toBeVisible();
+    await expect(switchless.getByRole('button', { name: 'Bypass' })).toHaveCount(0);
   });
 });
 
@@ -167,6 +164,81 @@ test.describe('reference slots that grow', () => {
     await expect(slots).toHaveCount(4);
     await expect(slots.filter({ hasText: 'Picture 3' })).toHaveCount(0);
     await page.screenshot({ path: 'test-results/120-growing-slots.png' });
+  });
+
+  /*
+   * Once chosen, a reference could be replaced but not taken out: a run with
+   * one picture after a run with two meant resetting the whole form.
+   */
+  test('takes one reference out again, and runs with the other', async ({ page }) => {
+    await open(page, '/');
+    const slots = page.getByTestId('image-drop');
+    const pick = async (slot: string, file: string, folder?: string) => {
+      await slots.filter({ hasText: slot }).getByRole('button', { name: 'Browse folders' }).click();
+      const sheet = page.getByRole('dialog', { name: 'Pick a picture' });
+      if (folder) await sheet.getByRole('button', { name: folder, exact: true }).click();
+      await sheet.locator(`img[alt="${file}"]`).click();
+      await expect(sheet).toBeHidden();
+    };
+    // An empty slot's buttons keep to one row: Upload is no wider than Replace.
+    const tops = await Promise.all(
+      ['Upload', 'Browse folders', 'Bypass'].map(async (name) => {
+        const button = slots
+          .filter({ hasText: 'Picture 1' })
+          .getByRole('button', { name, exact: true });
+        return Math.round((await button.boundingBox())!.y);
+      }),
+    );
+    expect(new Set(tops).size).toBe(1);
+
+    // Nothing chosen, nothing to remove.
+    await expect(page.getByRole('button', { name: /^Remove / })).toHaveCount(0);
+    await pick('Picture 1', 'render_0008.png', 'monday');
+    await pick('Picture 2', 'render_0007.png');
+    await expect(slots).toHaveCount(5);
+    await page.screenshot({ path: 'test-results/140-remove-reference.png' });
+
+    await page.getByRole('button', { name: 'Remove Picture 2' }).click();
+    const second = slots.filter({ hasText: 'Picture 2' });
+    await expect(second.getByText('No image selected')).toBeVisible();
+    await expect(second.getByRole('button', { name: 'Upload' })).toBeVisible();
+    await expect(slots).toHaveCount(4);
+    // Still gone after coming back to the form.
+    await page.reload();
+    await expect(second.getByText('No image selected')).toBeVisible();
+
+    // Bypass keeps the file and leaves out that one slot, not the whole node.
+    await pick('Picture 2', 'render_0007.png', 'monday');
+    await pick('Picture 3', 'render_0007.png');
+    await page.getByRole('button', { name: 'Remove Picture 2' }).click();
+    const bypass = slots
+      .filter({ hasText: 'Picture 3' })
+      .getByRole('button', { name: 'Bypass', exact: true });
+    await bypass.click();
+    await expect(bypass).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      slots.filter({ hasText: 'Picture 1' }).getByRole('button', { name: 'Bypass', exact: true }),
+    ).toHaveAttribute('aria-pressed', 'false');
+
+    await page.getByRole('button', { name: /^Generate/ }).click();
+    const mock = await apiRequest.newContext({ baseURL: comfyUrl() });
+    await expect
+      .poll(async () => {
+        const history = (await (await mock.get('/history')).json()) as Record<
+          string,
+          { prompt?: [number, string, Record<string, { inputs: Record<string, unknown> }>] }
+        >;
+        return Object.values(history)
+          .map((entry) => entry.prompt?.[2]['1']?.inputs)
+          .find((inputs) => String(inputs?.picture_1).endsWith('render_0008.png'));
+      })
+      .toMatchObject({
+        picture_2: '',
+        use_picture_1: true,
+        use_picture_3: false,
+        picture_3: expect.stringMatching(/render_0007\.png$/) as unknown,
+      });
+    await mock.dispose();
   });
 
   test('grows the slots chosen in App Mode, on the form itself', async ({ page }) => {
@@ -307,6 +379,29 @@ test.describe('picking a picture out of a folder', () => {
     await withApi((ctx) =>
       ctx.post('/api/workflows', { data: { name: 'From a folder', graph: loadImageFromFolder } }),
     );
+  });
+
+  /*
+   * This loader cannot run without a file, so taking its picture out bypasses
+   * it, and choosing one again brings it back.
+   */
+  test('bypasses a loader whose picture is removed, until it gets another', async ({ page }) => {
+    await open(page, '/');
+    const field = page
+      .getByTestId('image-drop')
+      .filter({ has: page.getByRole('button', { name: 'Browse folders' }) });
+    const bypass = field.getByRole('button', { name: 'Bypass', exact: true });
+    await expect(bypass).toHaveAttribute('aria-pressed', 'false');
+    await field.getByRole('button', { name: /^Remove / }).click();
+    await expect(field.getByText('No image selected')).toBeVisible();
+    await expect(bypass).toHaveAttribute('aria-pressed', 'true');
+
+    await field.getByRole('button', { name: 'Browse folders' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Pick a picture' });
+    await sheet.locator('img[alt^="render_"]').first().click();
+    await expect(sheet).toBeHidden();
+    await expect(field.getByText('No image selected')).toHaveCount(0);
+    await expect(bypass).toHaveAttribute('aria-pressed', 'false');
   });
 
   /*

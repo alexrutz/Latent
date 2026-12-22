@@ -5,6 +5,7 @@ import {
   batchPosition,
   browseKindOf,
   pruneBatches,
+  REFERENCE_PICKER_CLASSES,
   referenceKindsOf,
 } from '@latent/shared';
 import type { InputImage, ParamField, WidgetValue } from '@latent/shared';
@@ -180,6 +181,8 @@ export interface PictureBypass {
   onToggle: () => void;
   /** The other nodes that go with it — the encode — named for the button's title. */
   alongside: string[];
+  /** It leaves out this one file, not the node it is on. */
+  only?: boolean;
   /** Why Generate would refuse it, when it would. */
   problem?: string;
 }
@@ -257,6 +260,25 @@ export function ImageField({
     setBatch(list);
     const first = list[0];
     if (first !== undefined && first !== stored) onChange(first);
+  };
+
+  /*
+   * Taking the file out again.
+   *
+   * Once chosen it could be replaced but not removed, so a run with one
+   * reference after a run with two meant resetting the whole form. The file
+   * itself stays where it is; only the slot is emptied, and its list with it,
+   * or the next run would put the list's next picture straight back.
+   *
+   * Offered where empty means something: a reference slot, which is then
+   * skipped, or a loader the form can bypass. A loader ComfyUI insists on
+   * having a file for keeps the one it has.
+   */
+  const removable = stored !== '' && (REFERENCE_PICKER_CLASSES.has(field.classType) || !!bypass);
+  const remove = () => {
+    setError(null);
+    if (batch.length > 0) setBatch([]);
+    onChange('');
   };
 
   /** Where in the list the slot is, counting from one. `0` when it is not in it. */
@@ -507,47 +529,62 @@ export function ImageField({
       </button>
 
       <div className={cn('flex items-center gap-3', !open && 'hidden')}>
-        <div
-          className={cn(
-            'relative size-20 shrink-0 overflow-hidden rounded-xl border border-line bg-surface-2',
-            bypass?.on && 'opacity-40',
-          )}
-        >
-          {preview && kind === 'video' && browsesFolders ? (
-            <ClipStill reference={stored} className="size-full" testId="slot-preview" />
-          ) : preview ? (
-            <img
-              src={preview}
-              alt=""
-              data-testid="slot-preview"
-              className="size-full object-cover"
-              // A stale filename (input dir cleared) shouldn't show a broken icon.
-              onError={(event) => {
-                event.currentTarget.style.visibility = 'hidden';
-              }}
-            />
-          ) : clipFrame ? (
-            <video
-              src={clipFrame}
-              data-testid="slot-preview"
-              muted
-              playsInline
-              preload="metadata"
-              className="pointer-events-none size-full object-cover"
-            />
-          ) : (
-            <div className="grid size-full place-items-center text-2xl opacity-30">
-              {kind === 'video' ? '🎬' : kind === 'audio' ? '🎵' : '🖼'}
-            </div>
-          )}
-          {/* Marked as a clip, so its still is not mistaken for a picture. */}
-          {kind === 'video' && (preview || clipFrame) && (
-            <span
-              aria-hidden
-              className="pointer-events-none absolute bottom-1 left-1 rounded bg-black/60 px-1 text-[10px] text-white"
+        <div className="relative shrink-0">
+          <div
+            className={cn(
+              'relative size-20 overflow-hidden rounded-xl border border-line bg-surface-2',
+              bypass?.on && 'opacity-40',
+            )}
+          >
+            {preview && kind === 'video' && browsesFolders ? (
+              <ClipStill reference={stored} className="size-full" testId="slot-preview" />
+            ) : preview ? (
+              <img
+                src={preview}
+                alt=""
+                data-testid="slot-preview"
+                className="size-full object-cover"
+                // A stale filename (input dir cleared) shouldn't show a broken icon.
+                onError={(event) => {
+                  event.currentTarget.style.visibility = 'hidden';
+                }}
+              />
+            ) : clipFrame ? (
+              <video
+                src={clipFrame}
+                data-testid="slot-preview"
+                muted
+                playsInline
+                preload="metadata"
+                className="pointer-events-none size-full object-cover"
+              />
+            ) : (
+              <div className="grid size-full place-items-center text-2xl opacity-30">
+                {kind === 'video' ? '🎬' : kind === 'audio' ? '🎵' : '🖼'}
+              </div>
+            )}
+            {/* Marked as a clip, so its still is not mistaken for a picture. */}
+            {kind === 'video' && (preview || clipFrame) && (
+              <span
+                aria-hidden
+                className="pointer-events-none absolute bottom-1 left-1 rounded bg-black/60 px-1 text-[10px] text-white"
+              >
+                ▶
+              </span>
+            )}
+          </div>
+          {removable && (
+            <button
+              type="button"
+              onClick={remove}
+              disabled={uploading}
+              aria-label={`Remove ${field.label}`}
+              // Over the corner rather than inside it, and reaching past what is
+              // drawn: a finger has to hit it, and the picture stays visible.
+              className="absolute -top-2 -right-2 grid size-7 place-items-center rounded-full border border-line bg-surface-3 text-xs text-body shadow after:absolute after:-inset-2 active:bg-danger active:text-white"
             >
-              ▶
-            </span>
+              <span aria-hidden>✕</span>
+            </button>
           )}
         </div>
 
@@ -584,9 +621,11 @@ export function ImageField({
                 aria-pressed={bypass.on}
                 onClick={bypass.onToggle}
                 title={
-                  bypass.alongside.length > 0
-                    ? `Bypasses this node and ${bypass.alongside.join(', ')}`
-                    : 'Bypasses this node'
+                  bypass.only
+                    ? 'Leaves this one out, and keeps it here'
+                    : bypass.alongside.length > 0
+                      ? `Bypasses this node and ${bypass.alongside.join(', ')}`
+                      : 'Bypasses this node'
                 }
                 // The same shape as Replace and Browse folders beside it.
                 className={cn(

@@ -8,6 +8,7 @@ import {
   batchLength,
   bypassFieldId,
   bypassGroup,
+  REFERENCE_PICKER_CLASSES,
   bypassedNodes,
   defaultValues,
   findFieldByRole,
@@ -547,6 +548,24 @@ function GenerateForm({
    */
   const pictureBypassFor = (field: ParamField): PictureBypass | undefined => {
     if (!isPicture(field) || !detail) return undefined;
+    /*
+     * One slot of many: its own switch, and never the node. Beside picture 2,
+     * a Bypass that took out the node took every other reference with it, and
+     * on the Prompt Writer the prompts as well.
+     */
+    if (REFERENCE_PICKER_CLASSES.has(field.classType)) {
+      const own = detail.schema.fields.find(
+        (entry) => entry.nodeId === field.nodeId && entry.inputName === `use_${field.inputName}`,
+      );
+      if (!own) return undefined;
+      const off = (values[own.id] ?? own.defaultValue) === false;
+      return {
+        on: off,
+        alongside: [],
+        only: true,
+        onToggle: () => setValue(own.id, off),
+      };
+    }
     const group = bypassGroup(detail.graph, field.nodeId);
     const on = bypassed.has(field.nodeId);
     const name = (id: string) => {
@@ -581,7 +600,22 @@ function GenerateForm({
 
   const setValue = (id: string, value: WidgetValue) => {
     if (!detail) return;
-    patchDraft(detail.id, { values: { ...values, [id]: value } });
+    const next = { ...values, [id]: value };
+    /*
+     * A loader with no file is a run ComfyUI refuses, so emptying one bypasses
+     * it, along with what its Bypass takes with it, and a file in an empty one
+     * brings it back. The reference slots need neither: empty ones are skipped.
+     */
+    const field = detail.schema.fields.find((entry) => entry.id === id);
+    if (field && isPicture(field) && !REFERENCE_PICKER_CLASSES.has(field.classType)) {
+      const wasEmpty = (values[id] ?? field.defaultValue) === '';
+      if (value === '' || wasEmpty) {
+        for (const nodeId of bypassGroup(detail.graph, field.nodeId)) {
+          next[bypassFieldId(nodeId)] = value === '';
+        }
+      }
+    }
+    patchDraft(detail.id, { values: next });
   };
 
   /**
