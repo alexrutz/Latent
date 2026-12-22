@@ -157,6 +157,33 @@ test.describe('a chat about a video', () => {
     await page.screenshot({ path: 'test-results/93-video-run.png' });
   });
 
+  /*
+   * Every word of a reply used to compare the texts of all videos above it,
+   * which took minutes here and longer on a phone.
+   */
+  test('answers as quickly with long texts in the conversation', async ({ page }) => {
+    const text = 'The woman turns the kite over and looks for the hole in it. '.repeat(120);
+    await withApi(async (ctx) => {
+      const made = await ctx.post('/api/chat/conversations', { data: { kind: 'video' } });
+      const { id } = (await made.json()) as { id: string };
+      for (const thing of ['kite', 'radio', 'lamp']) {
+        await ctx.put(`/api/chat/conversations/${id}/text`, {
+          data: { text: text.replaceAll('kite', thing) },
+        });
+        await ctx.post(`/api/chat/conversations/${id}/generate`, { data: {} });
+      }
+    });
+    await open(page, '/chat');
+    await expect(page.getByTestId('video-text')).toBeVisible();
+    await script({
+      reasoning: 'They want a slow scene. '.repeat(100),
+      content: `${'So she waits by the window. '.repeat(40)}Shall we?`,
+    });
+    await page.getByPlaceholder('Say something…').fill('go on');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(page.getByText(/Shall we\?/)).toBeVisible({ timeout: 8_000 });
+  });
+
   test('says when no text came, and keeps what there is', async ({ page }) => {
     await open(page, '/chat');
     await page.getByRole('button', { name: 'Video', exact: true }).click();

@@ -362,6 +362,33 @@ export function ChatScreen() {
     await settings.refetch();
   };
 
+  /*
+   * What has been said, drawn once and kept until it changes.
+   *
+   * A reply arrives a word at a time and every one of them draws this screen.
+   * With the rows drawn along with it, a long conversation got slower with
+   * each message in it, and one with a video's text in it came to a stop.
+   */
+  const messages = chat?.messages;
+  const showDiff = settings.data?.chat.showDiff.underPicture ?? true;
+  const transcript = useMemo(
+    () =>
+      messages?.map((message) => (
+        <MessageRow
+          key={message.id}
+          message={message}
+          pictureWidth={pictureWidth}
+          previousPrompt={promptBefore(messages, message.id)}
+          showDiff={showDiff}
+          onRevisit={(call) => setRevisiting({ messageId: message.id, call })}
+          wanderCall={wanderCallBefore(messages, message.id)}
+          onOpenPrompt={(found) => setRevisiting(found)}
+          onOpenPicture={setViewing}
+        />
+      )),
+    [messages, pictureWidth, showDiff],
+  );
+
   const startNew = async () => {
     await store().startNew();
     setShowHistory(false);
@@ -574,19 +601,7 @@ export function ChatScreen() {
           )}
 
           <div className="space-y-3">
-            {chat.messages.map((message) => (
-              <MessageRow
-                key={message.id}
-                message={message}
-                pictureWidth={pictureWidth}
-                previousPrompt={promptBefore(chat.messages, message.id)}
-                showDiff={settings.data?.chat.showDiff.underPicture ?? true}
-                onRevisit={(call) => setRevisiting({ messageId: message.id, call })}
-                wanderCall={wanderCallBefore(chat.messages, message.id)}
-                onOpenPrompt={(found) => setRevisiting(found)}
-                onOpenPicture={setViewing}
-              />
-            ))}
+            {transcript}
 
             {/*
             Said plainly, because otherwise this looks like the chat has

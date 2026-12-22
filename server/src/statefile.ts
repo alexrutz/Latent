@@ -72,6 +72,8 @@ interface Envelope {
 export class StateFiles {
   private readonly paths: StateFilePaths;
   private timer: NodeJS.Timeout | null = null;
+  /** How much had been written to the database when both files were last right. */
+  private lastWrites = -1;
   private lastUi = '';
   private lastBlocks = '';
 
@@ -117,6 +119,7 @@ export class StateFiles {
     const { salt, key } = this.deriveKey(password);
     this.salt = salt;
     this.key = key;
+    this.lastWrites = -1;
     this.blocked.clear();
     this.restore();
   }
@@ -141,6 +144,7 @@ export class StateFiles {
 
     this.salt = randomBytes(SALT_LENGTH);
     this.key = scryptSync(newPassword, this.salt, KEY_LENGTH, SCRYPT);
+    this.lastWrites = -1;
 
     try {
       if (this.write(this.paths.ui, serialise(ui))) this.lastUi = serialise(ui);
@@ -242,6 +246,8 @@ export class StateFiles {
     // Nothing to encrypt with yet: the database still holds all of it, and the
     // first flush after sign-in writes both files.
     if (!this.key) return;
+    const { writes } = this.store;
+    if (writes === this.lastWrites) return;
 
     try {
       const ui = serialise(this.store.exportUiState());
@@ -251,6 +257,9 @@ export class StateFiles {
       if (blocks !== this.lastBlocks && this.write(this.paths.blocks, blocks)) {
         this.lastBlocks = blocks;
       }
+      // Only what is on disk counts as looked at: a file that could not be
+      // written is tried again.
+      if (ui === this.lastUi && blocks === this.lastBlocks) this.lastWrites = writes;
     } catch (cause) {
       // A read-only parent directory must not take the server down with it.
       this.log.warn({ err: cause }, 'Could not write the settings files');

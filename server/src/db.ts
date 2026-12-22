@@ -863,6 +863,11 @@ interface WorkflowRow {
   source_json?: string | null;
 }
 
+type SummaryRow = Omit<
+  WorkflowRow,
+  'graph_json' | 'overrides_json' | 'last_values_json' | 'source_json'
+>;
+
 interface GenerationRow {
   id: string;
   prompt_id: string;
@@ -1503,6 +1508,14 @@ export class Store {
     this.db.prepare('UPDATE chats SET kind = ? WHERE id = ?').run(kind, id);
   }
 
+  /** Without the transcript, which has every picture in it. */
+  chatKind(id: string): ChatKind | null {
+    const row = this.db
+      .prepare<[string], { kind: string }>('SELECT kind FROM chats WHERE id = ?')
+      .get(id);
+    return row ? (row.kind === 'video' ? 'video' : 'picture') : null;
+  }
+
   /** What a conversation about a video holds beside its transcript. */
   getVideoChat(id: string): VideoChat {
     const row = this.db
@@ -1709,7 +1722,11 @@ export class Store {
 
   listWorkflows(): WorkflowSummary[] {
     const rows = this.db
-      .prepare<[], WorkflowRow>('SELECT * FROM workflows ORDER BY updated_at DESC')
+      // Without the graph and the file it came from: a list says nothing of them.
+      .prepare<[], SummaryRow>(
+        `SELECT id, name, schema_json, created_at, updated_at, visible, source_path
+           FROM workflows ORDER BY updated_at DESC`,
+      )
       .all();
     return rows.map((row) => this.toWorkflowSummary(row));
   }
@@ -1847,7 +1864,17 @@ export class Store {
     this.db.prepare('DELETE FROM workflows WHERE id = ?').run(id);
   }
 
-  private toWorkflowSummary(row: WorkflowRow): WorkflowSummary {
+  /** The workflows that have a node of this class in them. */
+  workflowsWithNode(classType: string): { id: string; name: string }[] {
+    return this.db
+      .prepare<[string], { id: string; name: string }>(
+        `SELECT id, name FROM workflows
+          WHERE visible <> 0 AND instr(graph_json, ?) > 0 ORDER BY updated_at DESC`,
+      )
+      .all(`"class_type":${JSON.stringify(classType)}`);
+  }
+
+  private toWorkflowSummary(row: SummaryRow): WorkflowSummary {
     const schema = parseJson<ParamSchema>(row.schema_json, {
       version: 1,
       fields: [],
@@ -3988,21 +4015,39 @@ export class Store {
   /* Portable state                                                    */
   /* ---------------------------------------------------------------- */
 
+  /**
+   * How many rows have been written since this was opened.
+   *
+   * For whoever looks regularly whether anything is different: the same number
+   * means that nothing is.
+   */
+  get writes(): number {
+    return Number(
+      this.db.prepare<[], { count: number }>('SELECT total_changes() AS count').get()?.count ?? 0,
+    );
+  }
+
   /** Everything that was arranged by hand, in a form that survives this file. */
   exportUiState(): UiState {
     const workflows: Record<string, WorkflowUiState> = {};
-    for (const summary of this.listWorkflows()) {
-      const detail = this.getWorkflow(summary.id);
-      if (!detail) continue;
-      workflows[detail.name] = {
-        overrides: detail.overrides,
-        lastValues: detail.lastValues,
-        layouts: this.listLayouts(detail.id).map((layout) => ({
+    // Only the columns that are wanted. The graph and its schema are most of a
+    // row, and unpacking them for every workflow there is took the server away
+    // from everybody else each time this ran.
+    const rows = this.db
+      .prepare<[], Pick<WorkflowRow, 'id' | 'name' | 'overrides_json' | 'last_values_json'>>(
+        'SELECT id, name, overrides_json, last_values_json FROM workflows ORDER BY updated_at DESC',
+      )
+      .all();
+    for (const row of rows) {
+      workflows[row.name] = {
+        overrides: parseJson<FieldOverrides>(row.overrides_json, {}),
+        lastValues: parseJson<ParamValues>(row.last_values_json, {}),
+        layouts: this.listLayouts(row.id).map((layout) => ({
           name: layout.name,
           overrides: layout.overrides,
           active: layout.isActive,
         })),
-        presets: this.listPresets(detail.id).map((preset) => ({
+        presets: this.listPresets(row.id).map((preset) => ({
           name: preset.name,
           values: preset.values,
         })),

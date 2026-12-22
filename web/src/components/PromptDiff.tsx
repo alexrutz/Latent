@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 
-import { diffPrompts, hasChanges } from '@latent/shared';
+import { diffPrompts, promptsDiffer } from '@latent/shared';
 
 import { cn } from './ui';
 
@@ -46,5 +46,5 @@ export function PromptDiff({
 
 /** Whether marking this pair would say anything. */
 export function promptChanged(previous: string, next: string): boolean {
-  return previous.trim() !== '' && hasChanges(diffPrompts(previous, next));
+  return previous.trim() !== '' && promptsDiffer(previous, next);
 }

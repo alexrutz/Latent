@@ -38,6 +38,9 @@ import { api } from '../api/client';
  * in component state meant a tap on Gallery destroyed both.
  */
 
+/** How often a reply in progress is drawn. */
+const DRAW_EVERY_MS = 80;
+
 const LAST_CHAT_KEY = 'latent.lastChatId';
 const DRAFT_KEY = 'latent.chatDraft';
 
@@ -191,6 +194,8 @@ export const useChatStore = create<ChatStore>((set, get) => {
     events?.close();
     events = null;
     watching = chatId;
+    // Words of the last conversation that were not up yet belong to nobody now.
+    arrived = { content: '', thinking: '' };
     // Remembered for when it comes back; nothing is opened while it is away.
     if (onScreen === 0) return;
     events = new EventSource(`/api/chat/conversations/${chatId}/events`);
@@ -217,8 +222,40 @@ export const useChatStore = create<ChatStore>((set, get) => {
     events.onerror = () => undefined;
   };
 
+  /*
+   * What has arrived and is not on screen yet.
+   *
+   * A fast model sends a hundred words a second, one at a time, and drawing
+   * the screen for each is work nobody can see. They go up in handfuls, still
+   * far quicker than anybody reads.
+   */
+  let arrived = { content: '', thinking: '' };
+  let showing: ReturnType<typeof setTimeout> | null = null;
+  const show = () => {
+    if (showing) clearTimeout(showing);
+    showing = null;
+    const { content, thinking } = arrived;
+    if (content === '' && thinking === '') return;
+    arrived = { content: '', thinking: '' };
+    set((state) => ({
+      streaming: {
+        content: (state.streaming?.content ?? '') + content,
+        thinking: (state.streaming?.thinking ?? '') + thinking,
+      },
+    }));
+  };
+
   const apply = (chatId: string, event: ChatEvent) => {
     if (get().chat?.id !== chatId) return;
+
+    if (event.type === 'content' || event.type === 'thinking') {
+      arrived[event.type] += event.text;
+      showing ??= setTimeout(show, DRAW_EVERY_MS);
+      return;
+    }
+    // A sync brings all of it with it; anything else comes after these words.
+    if (event.type === 'sync') arrived = { content: '', thinking: '' };
+    show();
 
     switch (event.type) {
       case 'sync':
@@ -240,24 +277,6 @@ export const useChatStore = create<ChatStore>((set, get) => {
           refreshSoon();
         }
         if (!event.run.awaiting && get().pendingCall) set({ pendingCall: null });
-        break;
-
-      case 'content':
-        set((state) => ({
-          streaming: {
-            thinking: state.streaming?.thinking ?? '',
-            content: (state.streaming?.content ?? '') + event.text,
-          },
-        }));
-        break;
-
-      case 'thinking':
-        set((state) => ({
-          streaming: {
-            content: state.streaming?.content ?? '',
-            thinking: (state.streaming?.thinking ?? '') + event.text,
-          },
-        }));
         break;
 
       case 'message':

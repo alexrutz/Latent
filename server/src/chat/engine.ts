@@ -242,7 +242,7 @@ class Runner {
 
   /** Whether this conversation is about a video rather than a picture. */
   private get isVideo(): boolean {
-    return this.ctx.store.getChat(this.chatId)?.kind === 'video';
+    return this.ctx.store.chatKind(this.chatId) === 'video';
   }
 
   /**

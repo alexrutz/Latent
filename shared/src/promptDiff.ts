@@ -37,27 +37,31 @@ function key(token: string): string {
   return token.trim().toLowerCase();
 }
 
-/**
- * The longest common subsequence of two token lists, as a table of lengths.
- *
- * The textbook dynamic program. Prompts are a paragraph — a few hundred words
- * at the very most — so the quadratic table costs nothing worth optimising
- * away, and the alternatives are all more code for the same answer.
- */
-function lcsTable(a: string[], b: string[]): number[][] {
-  const table: number[][] = Array.from({ length: a.length + 1 }, () =>
-    new Array<number>(b.length + 1).fill(0),
-  );
+/** The same in sentences, for two texts too different to compare word by word. */
+function sentences(text: string): string[] {
+  return text.match(/[^.!?\n]*[.!?\n]+\s*|[^.!?\n]+$/g) ?? [];
+}
 
+/**
+ * How large a table may get. A prompt of a few hundred words is nowhere near
+ * it; a video's text is thousands, and the table grows with the square.
+ */
+const TABLE_LIMIT = 1_000_000;
+
+/**
+ * The longest common subsequence of two lists, as a table of lengths, row by
+ * row with one more of each than there are entries.
+ */
+function lcsTable(a: string[], b: string[]): Uint16Array {
+  const width = b.length + 1;
+  const table = new Uint16Array((a.length + 1) * width);
   for (let i = a.length - 1; i >= 0; i -= 1) {
     for (let j = b.length - 1; j >= 0; j -= 1) {
-      table[i]![j] =
-        key(a[i]!) === key(b[j]!)
-          ? table[i + 1]![j + 1]! + 1
-          : Math.max(table[i + 1]![j]!, table[i]![j + 1]!);
+      const at = i * width + j;
+      table[at] =
+        a[i] === b[j] ? table[at + width + 1]! + 1 : Math.max(table[at + width]!, table[at + 1]!);
     }
   }
-
   return table;
 }
 
@@ -72,10 +76,8 @@ function lcsTable(a: string[], b: string[]): number[][] {
 export function diffPrompts(previous: string, next: string): DiffPart[] {
   if (previous.trim() === '') return next === '' ? [] : [{ kind: 'same', text: next }];
 
-  const before = tokenise(previous);
-  const after = tokenise(next);
-  const table = lcsTable(before, after);
-
+  let before = tokenise(previous);
+  let after = tokenise(next);
   const parts: DiffPart[] = [];
   const push = (kind: DiffKind, text: string) => {
     if (text === '') return;
@@ -84,16 +86,46 @@ export function diffPrompts(previous: string, next: string): DiffPart[] {
     else parts.push({ kind, text });
   };
 
+  // What both begin and end with needs no comparing, and after a change to a
+  // sentence or two that is nearly all of it.
+  let start = 0;
+  while (
+    start < before.length &&
+    start < after.length &&
+    key(before[start]!) === key(after[start]!)
+  )
+    start += 1;
+  let end = 0;
+  while (
+    end < before.length - start &&
+    end < after.length - start &&
+    key(before[before.length - 1 - end]!) === key(after[after.length - 1 - end]!)
+  )
+    end += 1;
+  push('same', after.slice(0, start).join(''));
+  const tail = after.slice(after.length - end).join('');
+  before = before.slice(start, before.length - end);
+  after = after.slice(start, after.length - end);
+  if (before.length * after.length > TABLE_LIMIT) {
+    before = sentences(before.join(''));
+    after = sentences(after.join(''));
+  }
+
+  const a = before.map(key);
+  const b = after.map(key);
+  const width = b.length + 1;
+  const table = lcsTable(a, b);
+
   let i = 0;
   let j = 0;
-  while (i < before.length && j < after.length) {
-    if (key(before[i]!) === key(after[j]!)) {
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
       // The *new* spelling wins on a case-only difference: this describes what
       // the next prompt says, not what the last one did.
       push('same', after[j]!);
       i += 1;
       j += 1;
-    } else if (table[i + 1]![j]! >= table[i]![j + 1]!) {
+    } else if (table[(i + 1) * width + j]! >= table[i * width + j + 1]!) {
       push('removed', before[i]!);
       i += 1;
     } else {
@@ -104,8 +136,21 @@ export function diffPrompts(previous: string, next: string): DiffPart[] {
 
   while (i < before.length) push('removed', before[i++]!);
   while (j < after.length) push('added', after[j++]!);
+  push('same', tail);
 
   return parts;
+}
+
+/**
+ * Whether two prompts differ in their words, without working out where.
+ *
+ * What a screen asks to decide whether to offer the comparison, and it asks on
+ * every draw.
+ */
+export function promptsDiffer(previous: string, next: string): boolean {
+  if (previous === next) return false;
+  const words = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ');
+  return words(previous) !== words(next);
 }
 
 /** True when anything at all is different. Cheaper to read than a length check. */

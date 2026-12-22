@@ -470,11 +470,7 @@ interface Target {
 
 /** The workflows a video can be made with: those with a Prompt Writer. */
 export function videoWorkflows(ctx: AppContext): { id: string; name: string }[] {
-  return ctx.store
-    .listWorkflows()
-    .filter((workflow) => workflow.visible)
-    .filter((workflow) => writerNode(ctx.store.getWorkflow(workflow.id)?.graph) !== null)
-    .map(({ id, name }) => ({ id, name }));
+  return ctx.store.workflowsWithNode(WRITER);
 }
 
 function writerNode(graph: ApiWorkflow | undefined): string | null {

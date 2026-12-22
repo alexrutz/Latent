@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { diffPrompts, hasChanges } from './promptDiff.js';
+import { diffPrompts, hasChanges, promptsDiffer } from './promptDiff.js';
 
 /**
  * Two paragraphs of near-identical prose are genuinely hard to compare by eye.
@@ -53,6 +53,32 @@ describe('marking what changed', () => {
   });
 
   /** Capitalising a word is not a change worth shouting about. */
+  it('takes a text of thousands of words in its stride', () => {
+    const line = (index: number) => `Sentence ${index} says that the kite number ${index} is red. `;
+    const text = Array.from({ length: 700 }, (_, index) => line(index)).join('');
+    const changed = text.replace('kite number 350 is red', 'kite number 350 is blue');
+    const other = text.replace(/kite/g, 'radio');
+    const began = performance.now();
+    expect(diffPrompts(text, changed).filter((part) => part.kind !== 'same')).toEqual([
+      { kind: 'removed', text: 'red. ' },
+      { kind: 'added', text: 'blue. ' },
+    ]);
+    const parts = diffPrompts(text, other);
+    expect(
+      parts
+        .filter((part) => part.kind !== 'removed')
+        .map((part) => part.text)
+        .join(''),
+    ).toBe(other);
+    // It took seconds; the limit only has to tell the two apart.
+    expect(performance.now() - began).toBeLessThan(600);
+  });
+
+  it('tells whether anything differs without comparing', () => {
+    expect(promptsDiffer('A red  kite.', 'a red kite. ')).toBe(false);
+    expect(promptsDiffer('A red kite.', 'A blue kite.')).toBe(true);
+  });
+
   it('ignores a difference of case', () => {
     expect(hasChanges(diffPrompts('A Harbour', 'a harbour'))).toBe(false);
   });

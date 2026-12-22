@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
 import {
@@ -33,7 +33,7 @@ import { Button, cn, ErrorNote, Sheet, Spinner } from './ui';
  */
 
 /** The card: media, the six lines, folded down to two rows until it is wanted. */
-export function VideoBoard({ video }: { video: VideoChat }) {
+export const VideoBoard = memo(function VideoBoard({ video }: { video: VideoChat }) {
   const [open, setOpen] = useState(false);
   /** The line being written, or the medium whose use is. */
   const [editing, setEditing] = useState<string | null>(null);
@@ -148,7 +148,7 @@ export function VideoBoard({ video }: { video: VideoChat }) {
       )}
     </section>
   );
-}
+});
 
 /** One line of the card: tap it to write it, and leave it to keep it. */
 function Line({
@@ -429,7 +429,13 @@ export function WritingText({ text, thinking }: { text: string; thinking: string
 }
 
 /** That there is a text, and the two things to do with it. */
-export function TextStrip({ video, busy }: { video: VideoChat; busy: boolean }) {
+export const TextStrip = memo(function TextStrip({
+  video,
+  busy,
+}: {
+  video: VideoChat;
+  busy: boolean;
+}) {
   const [reading, setReading] = useState(false);
   const [starting, setStarting] = useState(false);
   const store = useChatStore.getState;
@@ -474,7 +480,7 @@ export function TextStrip({ video, busy }: { video: VideoChat; busy: boolean }) 
       {reading && <TextSheet video={video} onClose={() => setReading(false)} />}
     </>
   );
-}
+});
 
 /** The text, part by part: read it, correct it, see what the last change did. */
 function TextSheet({ video, onClose }: { video: VideoChat; onClose: () => void }) {
