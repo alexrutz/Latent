@@ -279,12 +279,15 @@ and `segments`, how many pieces it is made of (1 to 16).
 | `picture_1`–`9`, `video_1`–`3` with `video_N_audio`, `audio_1`–`3` | The stock **MiniMax H3 Reference to Video** node, or any other node that takes media. |
 | `full_text`, `thinking` | A **Preview Text** node, to read what the LLM wrote. Latent shows both in a video's details without one. |
 
-**One question, cut into prompts.** The LLM is shown the references under the
-labels H3 will know them by, and writes all the prompts in one answer, so they
-tell one story. It puts a line like `=== SEGMENT 2 ===` before each, and the
-node cuts the text there. If a segment is missing it asks once more, then stops
-with an error: a long-video workflow reads a blank prompt as "the same as
-segment 1", and would not say so.
+**One running text, cut into prompts.** H3 reads every prompt as a video of its own,
+and one that opens like a new scene is a cut. So for several segments the LLM does
+not write several prompts. It writes `=== SHARED ===`, what stays the same: how
+people and the place look, how it is filmed, the sounds. Then it describes the whole
+take once, as one text that runs on across lines like `=== SEGMENT 2 ===`, which
+always fall in the middle of a movement. The node makes the prompts from that: each
+gets the same look in the same words, and all but the first open with the sentences
+the stretch before ended with, for the moment the two segments share. If a part is
+missing it asks once more, then stops with an error.
 
 **The timing.** `overlap` is how many frames neighbouring segments share. It is
 39 by default, about 1.6 seconds, as in the long-video workflow, and the node
@@ -293,10 +296,9 @@ for a workflow that joins its segments end to end. It only changes the sums;
 the blending itself is done by the workflow.
 
 The LLM gets it as a timetable after your idea: how long the whole video is,
-from when to when each segment runs, which stretch two neighbours share, so that
-both prompts describe the same thing there, and how many actions there is time
-for, about one for every four seconds. H3 only makes certain lengths, so the video
-lands within a second or so of the duration. The result is shown on the node,
+and which stretch of it each segment tells. It is given no number of actions: told
+one, it plans that many, and the video turns into a list. H3 only makes certain
+lengths, so the video lands within a second or so of the duration. The result is shown on the node,
 with a warning when a segment comes out longer than the 15 seconds H3 is made
 for.
 
@@ -335,6 +337,14 @@ this:
 | `positive` | The guider's conditioning |
 | `latent` | The sampler's latent |
 | `window_length`, `window_overlap` | `context_length` and `context_overlap` of ComfyUI's **MiniMax H3 Context Windows**, with `split_conds_to_windows` on, so that each segment gets its own prompt |
+
+Two settings of **MiniMax H3 Context Windows** decide how well the segments flow in
+the first pass. `sequential_steps` is how many steps each segment is sampled on its
+own, seeing the one before it; after that all are sampled together and only blended.
+With 4 of 8, a segment stops seeing its neighbour while the picture is still over
+90% noise, and the movement breaks at the joins. Set it to 100, which is all of
+them. `carry_frames` is how much of the neighbour it sees: set it to 39, the whole
+overlap. The first pass then counts to its steps times the segments.
 
 References are encoded once, not once per segment. It needs ComfyUI 0.48 or
 newer. Sixteen segments of 15 seconds are three and a half minutes.

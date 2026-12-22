@@ -405,7 +405,8 @@ class TestPayloads(unittest.TestCase):
 class TestPromptWriter(ServerTestCase):
     """The segment prompts, over the wire the way a real server sends them."""
 
-    ANSWER = "=== SEGMENT 1 ===\nOne.\n\n=== SEGMENT 2 ===\nTwo."
+    ANSWER = ("=== SHARED ===\npeople: A red fox.\n\n=== SEGMENT 1 ===\nIt runs.\n\n"
+              "=== SEGMENT 2 ===\nIt stops.")
 
     def write(self, **kwargs):
         from comfyllama.nodes.segments import ReferencePromptWriter, forget_answers
@@ -420,7 +421,9 @@ class TestPromptWriter(ServerTestCase):
         self.stub.state["pieces"] = [self.ANSWER[i:i + 5] for i in range(0, len(self.ANSWER), 5)]
         self.stub.state["reasoning_pieces"] = ["Let me ", "think."]
         out = self.write()
-        self.assertEqual((out["prompt_1"], out["prompt_2"], out["prompt_3"]), ("One.", "Two.", ""))
+        self.assertIn("[Shot 1] A red fox. It runs.\n", out["prompt_1"])
+        self.assertIn("running. A red fox. It runs. It stops.\n", out["prompt_2"])
+        self.assertEqual(out["prompt_3"], "")
         self.assertEqual(out["thinking"], "Let me think.")
         asked = [r for r in self.stub.state["requests"] if r["path"] == "/v1/chat/completions"]
         self.assertEqual(len(asked), 1)

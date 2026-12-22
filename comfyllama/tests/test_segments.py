@@ -11,8 +11,9 @@ from test_browse import CAN_DECODE, BrowseTestCase, write_clip
 
 from comfyllama.nodes.segments import (MAX_SEGMENTS, SIZE_FROM_PICTURE_SHAPE,
                                        SIZE_FROM_PICTURE_SIZE, ReferencePromptWriter,
-                                       divider, forget_answers, plan_timing,
-                                       split_segments, take_frames)
+                                       build_prompts, divider, forget_answers, last_moment,
+                                       plan_timing, shared_sections, split_segments,
+                                       take_frames)
 
 NAMES = ReferencePromptWriter.RETURN_NAMES
 
@@ -63,6 +64,39 @@ class TestCuttingTheAnswer(unittest.TestCase):
         self.assertEqual(split_segments("One.", 2), ["", ""])
 
 
+class TestOneRunningText(unittest.TestCase):
+    def test_the_shared_part_is_read_however_it_is_dressed_up(self):
+        for line in ("=== SHARED ===", "**=== Shared ===**", "## SHARED", "Shared:"):
+            answer = (f"Here you go.\n{line}\n**people:** A fox.\nIn the rain.\n\n"
+                      f"overall_soundscape: Rain.\n{divider(1)}\npeople: not this one.")
+            self.assertEqual(shared_sections(answer),
+                             {"people": "A fox.\nIn the rain.", "overall_soundscape": "Rain."}, line)
+        self.assertEqual(shared_sections(f"{divider(1)}\npeople: A fox."), {})
+
+    def test_the_last_moment_is_whole_sentences_about_as_long_as_the_overlap(self):
+        text = "One two three four. Five six seven! Eight nine ten."
+        self.assertEqual(last_moment(text, 0.0), "Five six seven! Eight nine ten.")
+        self.assertEqual(last_moment(text, 0.5), "Five six seven! Eight nine ten.")
+        self.assertEqual(last_moment(text, 0.7), text)
+        self.assertEqual(last_moment(text, 5), text)
+        self.assertEqual(last_moment('Stop. It says "Open." Then dark', 0.4), 'It says "Open." Then dark')
+        # A spoken line in two prompts would be heard twice.
+        spoken = "He sits. (S1) says <d>[English] No.</d> He gets up."
+        self.assertEqual(last_moment(spoken, 1), "He gets up.")
+
+    def test_references_and_marks_the_model_adds_itself(self):
+        shared = {"subject_definitions": "<Subject 1> is the fox in <Picture 1>.",
+                  "summary": "[reference generation] A fox.", "people": "<Subject 1> in rain."}
+        one, two = build_prompts(shared, [
+            "[Shot 1] It runs.\n\noverall_soundscape: Wind.",
+            "The shot is already running. It stops."], 0.1)
+        self.assertEqual(one, "subject_definitions: <Subject 1> is the fox in <Picture 1>.\n\n"
+                              "summary: [reference generation] A fox.\n\ndetailed_description: "
+                              "[Shot 1] <Subject 1> in rain. It runs.\n\nnon_diegetic_music: N/A")
+        self.assertIn("[Shot 1] The shot is already running. <Subject 1> in rain. It runs. "
+                      "It stops.\n\n", two)
+
+
 class TestTiming(unittest.TestCase):
     def test_the_sums_match_the_long_workflows_note(self):
         # "Two 15-second segments give about 28.5 s, three 42 s, four 55.5 s."
@@ -91,14 +125,10 @@ class TestTiming(unittest.TestCase):
 
     def test_the_timetable_says_where_each_segment_lies(self):
         self.assertEqual(plan_timing(40, 3).timetable().split("\n"), [
-            "The whole video is 39.9 seconds long, in 3 segments of 14.4 seconds each:",
-            "Segment 1: 0.0 to 14.4 seconds of the video",
-            "Segment 2: 12.8 to 27.1 seconds of the video",
-            "Segment 3: 25.5 to 39.9 seconds of the video",
-            "The last 1.6 seconds of each segment are also the first 1.6 seconds of "
-            "the next. Describe the same action there in both prompts.",
-            "Each segment has time for about 4 actions, each at the speed it really "
-            "takes. If a prompt has cuts, their times lie between 00:00.000 and 00:14.375.",
+            "The whole video is 39.9 seconds long, in 3 segments:",
+            "Segment 1: 0.0 to 14.4 seconds, 14.4 seconds of the take",
+            "Segment 2: 14.4 to 27.1 seconds, 12.8 seconds of the take",
+            "Segment 3: 27.1 to 39.9 seconds, 12.8 seconds of the take",
         ])
 
     def test_the_last_segment_ends_with_the_video(self):
@@ -106,19 +136,12 @@ class TestTiming(unittest.TestCase):
             for segments in (2, 3, 4):
                 timing = plan_timing(33, segments, overlap)
                 last = timing.timetable().split("\n")[segments]
-                self.assertTrue(last.endswith(f"to {timing.seconds:.1f} seconds of the video"),
-                                (last, timing))
+                self.assertIn(f"to {timing.seconds:.1f} seconds,", last, (last, timing))
 
-    def test_segments_that_share_nothing_say_so(self):
-        timetable = plan_timing(40, 3, 0).timetable()
-        self.assertNotIn("also the first", timetable)
-        self.assertIn("starts exactly where the one before it ended", timetable)
-
-    def test_a_short_video_has_time_for_one_action(self):
-        self.assertIn("It has time for about 1 action, each", plan_timing(5, 1).timetable())
-
-    def test_a_long_single_video_is_timed_past_the_minute(self):
-        self.assertIn("and 01:15.", plan_timing(75, 1).timetable())
+    def test_the_llm_is_given_times_and_no_number_of_actions(self):
+        # Told a number, it plans that many, and every segment gets its own.
+        self.assertEqual(plan_timing(5, 1).timetable(), "The video is 5.2 seconds long.")
+        self.assertNotIn("action", plan_timing(40, 3).timetable())
 
     def test_forty_seconds_in_three(self):
         timing = plan_timing(40, 3)
@@ -203,7 +226,17 @@ class WriterTestCase(BrowseTestCase):
 
 
 class TestWriting(WriterTestCase):
-    TWO = f"{divider(1)}\nOne.\n{divider(2)}\nTwo."
+    LOOK = ("=== SHARED ===\npeople: A red fox.\nplace: A wet valley.\ncamera: From the side.\n"
+            "overall_soundscape: Rain. No voices and no speech.\nnon_diegetic_music: N/A\n")
+    TWO = (f"{LOOK}{divider(1)}\nThe fox runs. Its paw lifts\u2026 and lifts.\n"
+           f"{divider(2)}\nThe paw lands.")
+    FIRST = ("integrated_multimodal_description: [Shot 1] A red fox. A wet valley. "
+             "From the side. The fox runs. Its paw lifts\u2026 and lifts.\n\n"
+             "overall_soundscape: Rain. No voices and no speech.\n\nnon_diegetic_music: N/A")
+    SECOND = ("integrated_multimodal_description: [Shot 1] The shot is already running. A red "
+              "fox. A wet valley. From the side. The fox runs. Its paw lifts\u2026 and lifts. "
+              "The paw lands.\n\noverall_soundscape: Rain. No voices and no speech.\n\n"
+              "non_diegetic_music: N/A")
 
     def test_one_segment_is_one_plain_question(self):
         out, chat = self.run_node("A fox runs.", duration=8, system="Write it.")
@@ -217,29 +250,31 @@ class TestWriting(WriterTestCase):
     def test_several_segments_are_one_question_with_the_dividers_in_it(self):
         out, chat = self.run_node(self.TWO, duration=20, segments=2)
         self.assertEqual(chat.call_count, 1)
-        self.assertEqual((out["prompt_1"], out["prompt_2"], out["prompt_3"]), ("One.", "Two.", ""))
+        self.assertEqual((out["prompt_1"], out["prompt_2"], out["prompt_3"]),
+                         (self.FIRST, self.SECOND, ""))
         self.assertEqual((out["full_text"], out["thinking"]), (self.TWO, "thought"))
         self.assertAlmostEqual(out["segment_seconds"], out["segment_length"] / 24)
         system, question = chat.call_args.args[1:3]
         self.assertIn(f"{divider(1)}\n{divider(2)}\n", system)
+        self.assertIn("\n=== SHARED ===\n", system)
         self.assertNotIn(divider(3), system)
         self.assertTrue(question.startswith("a fox\n\nThe whole video is 20.0 seconds long"))
-        self.assertIn("in 2 segments of 10.8 seconds each", question)
+        self.assertIn("Segment 1: 0.0 to 10.8 seconds,", question)
 
     def test_the_long_workflows_own_two_settings_come_out_too(self):
         for segments, several, index in ((1, False, 0), (2, True, 0), (3, True, 1), (4, True, 2)):
-            answer = "\n".join(f"{divider(i)}\nOne." for i in range(1, segments + 1))
+            answer = self.LOOK + "\n".join(f"{divider(i)}\nOne." for i in range(1, segments + 1))
             out, _ = self.run_node(answer, segments=segments)
             self.assertEqual((out["multiple_segments"], out["segment_index"]), (several, index))
 
     def test_the_overlap_changes_the_timing_and_what_the_llm_is_told(self):
         out, chat = self.run_node(self.TWO, duration=20, segments=2, overlap=0)
         self.assertEqual(out["segment_length"], 243)
-        self.assertIn("2 segments of 10.1 seconds", chat.call_args.args[2])
+        self.assertIn("Segment 2: 10.1 to 20.2 seconds,", chat.call_args.args[2])
 
     def test_a_missing_segment_is_asked_for_once_more(self):
         out, chat = self.run_node(f"{divider(1)}\nOne.", self.TWO, segments=2, llm_seed=5)
-        self.assertEqual(out["prompt_2"], "Two.")
+        self.assertEqual(out["prompt_2"], self.SECOND)
         first, second = chat.call_args_list
         self.assertNotEqual(first.kwargs["seed"], second.kwargs["seed"])
         self.assertIn(divider(2), second.args[2])
@@ -247,6 +282,20 @@ class TestWriting(WriterTestCase):
     def test_missing_twice_stops_instead_of_sending_a_blank(self):
         with self.assertRaisesRegex(ValueError, "segment 2"):
             self.run_node("One.", f"{divider(1)}\nOne.", segments=2)
+
+    def test_a_missing_look_is_asked_for_too(self):
+        bare = f"{divider(1)}\nOne.\n{divider(2)}\nTwo."
+        out, chat = self.run_node(bare, self.TWO, segments=2)
+        self.assertEqual(out["prompt_1"], self.FIRST)
+        self.assertIn("=== SHARED ===", chat.call_args.args[2])
+        with self.assertRaisesRegex(ValueError, "the shared part"):
+            self.run_node(bare, bare, segments=2, llm_seed=1)
+
+    def test_whole_prompts_are_taken_as_they_are(self):
+        # What a system prompt of somebody's own may still ask for.
+        whole = "integrated_multimodal_description: [Shot 1] A fox.\n\nnon_diegetic_music: N/A"
+        out, chat = self.run_node(f"{divider(1)}\n{whole}\n{divider(2)}\n{whole}", segments=2)
+        self.assertEqual((chat.call_count, out["prompt_2"]), (1, whole))
 
     def test_an_answer_cut_off_is_refused_even_with_every_divider_there(self):
         with self.assertRaisesRegex(ValueError, "max_tokens"):
@@ -256,7 +305,7 @@ class TestWriting(WriterTestCase):
         self.run_node(self.TWO, segments=2)
         out, chat = self.run_node(segments=2, megapixels=2.0, aspect_ratio="1:1")
         chat.assert_not_called()
-        self.assertEqual(out["prompt_2"], "Two.")
+        self.assertEqual(out["prompt_2"], self.SECOND)
         for change in ({"prompt": "a hare"}, {"llm_seed": 1}, {"duration": 30},
                        {"system": "Other."}, {"model": "qwen"}):
             _, chat = self.run_node(self.TWO, **{"segments": 2, **change})
