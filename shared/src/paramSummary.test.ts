@@ -5,6 +5,7 @@ import {
   parseTextOutputName,
   primaryParams,
   textOutputLabel,
+  withoutRepeatedTexts,
 } from './paramSummary.js';
 import type { ParamField, ParamSchema } from './paramTypes.js';
 
@@ -177,7 +178,9 @@ describe('buildParamSummary', () => {
 
   it('never promotes a hidden field — it is not on screen to be compared', () => {
     const summary = buildParamSummary(
-      schemaOf([field({ id: '3.steps', role: 'steps', label: 'Steps', hidden: true, defaultValue: 20 })]),
+      schemaOf([
+        field({ id: '3.steps', role: 'steps', label: 'Steps', hidden: true, defaultValue: 20 }),
+      ]),
       {},
     );
     expect(summary[0]!.primary).toBe(false);
@@ -219,5 +222,27 @@ describe('text output names', () => {
   it('reads as a label rather than a filename', () => {
     expect(textOutputLabel('rewrite prompt [thinking]')).toBe('rewrite prompt · thinking');
     expect(textOutputLabel('Preview Any')).toBe('Preview Any');
+  });
+});
+
+describe('the same text printed twice', () => {
+  const long = 'integrated_multimodal_description: [Shot 1] A fox crosses the valley.';
+  const text = (nodeTitle: string, value: string) => ({ nodeTitle, text: value });
+
+  it('shows once, under the title of the preview somebody made for it', () => {
+    const texts = [
+      text('Prompt Writer [answer]', long),
+      text('Prompt Writer [thinking]', `${long} Hm.`),
+      text('my prompt', `${long}\n`),
+    ];
+    expect(withoutRepeatedTexts(texts).map((one) => one.nodeTitle)).toEqual([
+      'Prompt Writer [thinking]',
+      'my prompt',
+    ]);
+  });
+
+  it('leaves short ones alone: two nodes can both have said "true"', () => {
+    const texts = [text('a', 'true'), text('b', 'true')];
+    expect(withoutRepeatedTexts(texts)).toEqual(texts);
   });
 });

@@ -501,6 +501,9 @@ class ReferencePromptWriter:
     )
     FUNCTION = "write"
     CATEGORY = CATEGORY_MINIMAX
+    # Have ComfyUI report the answer again on a run that reuses it, so that
+    # every video has beside it what it was made from.
+    HAS_INTERMEDIATE_OUTPUT = True
     DESCRIPTION = (
         "Pick pictures, clips and sounds, write one idea, and set the duration "
         "and the number of segments. An LLM writes a prompt for each segment in "
@@ -532,11 +535,13 @@ class ReferencePromptWriter:
         texts, full_text, thought = self._ask(prompt, timing, references, kwargs)
         # Past the count there is nothing to say, and nothing is what goes out.
         texts = texts + [""] * (MAX_SEGMENTS - len(texts))
-        return (*texts, width, height, timing.segment_seconds, timing.window,
+        # Under these names Latent shows them with the video, no preview needed.
+        said = {"answer": [full_text], **({"thinking": [thought]} if thought else {})}
+        return {"ui": said, "result": (*texts, width, height, timing.segment_seconds, timing.window,
                 timing.count, *media, full_text, thought,
                 # How the long-video workflow asks: whether there are several,
                 # and which of its choices, "2", "3" and "4", that is.
-                timing.count > 1, max(0, timing.count - 2))
+                timing.count > 1, max(0, timing.count - 2))}
 
     # ------------------------------------------------------------------
 

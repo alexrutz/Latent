@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 
-import { contentTypeOf, mediaKindOf, playsInVideoElement, textOutputLabel } from '@latent/shared';
+import {
+  contentTypeOf,
+  mediaKindOf,
+  playsInVideoElement,
+  textOutputLabel,
+  withoutRepeatedTexts,
+} from '@latent/shared';
 import type { Favorite, GenerationRecord, GridSettings } from '@latent/shared';
 
 import { api, imageUrl } from '../api/client';
@@ -665,7 +671,7 @@ function DetailsList({ record }: { record: GenerationRecord }) {
         <div>
           <p className="mb-2 text-xs tracking-wide text-muted uppercase">What the graph printed</p>
           <dl className="space-y-1.5 text-xs">
-            {record.texts.map((output, index) => (
+            {withoutRepeatedTexts(record.texts).map((output, index) => (
               <DetailRow
                 key={`${output.nodeId}-${index}`}
                 name={textOutputLabel(output.nodeTitle)}

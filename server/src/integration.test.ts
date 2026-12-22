@@ -66,6 +66,7 @@ import {
   withPresetChat,
   sd15Txt2ImgUi,
   uiFormatWorkflow,
+  referencePromptWriter,
   withTextPreview,
 } from '@latent/shared/fixtures';
 
@@ -2762,6 +2763,38 @@ describe('text outputs', () => {
       expect(record.texts[0]?.text).toMatch(/steps=4/);
       // And the pictures still arrived: text is in addition, not instead.
       expect(record.images.length).toBeGreaterThan(0);
+    } finally {
+      await api(`/api/workflows/${created.id}`, { method: 'DELETE' });
+    }
+  }, 30_000);
+
+  /*
+   * ComfyUI keeps the prompt writer's answer from run to run and reports it at
+   * once, before its reply to the request that started the run.
+   */
+  it('keeps what was reported before the run had a name, by which half it is', async () => {
+    const created = await json<WorkflowDetail>(
+      api('/api/workflows', {
+        method: 'POST',
+        body: JSON.stringify({ name: 'prompt writer', graph: referencePromptWriter }),
+      }),
+    );
+    try {
+      const { generationIds } = await json<{ generationIds: string[] }>(
+        api('/api/generate', {
+          method: 'POST',
+          body: JSON.stringify({ workflowId: created.id, values: { '1.prompt': 'a hare' } }),
+        }),
+      );
+      const record = await waitFor(async () => {
+        const current = await json<GenerationRecord>(api(`/api/gallery/${generationIds[0]}`));
+        return current.status === 'completed' ? current : null;
+      });
+      expect(record.texts.map((text) => text.nodeTitle)).toEqual([
+        'Prompt Writer [answer]',
+        'Prompt Writer [thinking]',
+      ]);
+      expect(record.texts[0]?.text).toContain('a hare, told at length');
     } finally {
       await api(`/api/workflows/${created.id}`, { method: 'DELETE' });
     }

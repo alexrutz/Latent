@@ -18,6 +18,7 @@ import type {
   JobStats,
   LivePreviewMethod,
   LiveState,
+  TextOutput,
   MediaKind,
   ObjectInfo,
   ParamSummaryItem,
@@ -61,6 +62,7 @@ interface TrackedPrompt {
   /** Node ids in the submitted graph, for graph-level progress. */
   nodeIds: Set<string>;
   nodeTitles: Map<string, string>;
+  nodeClasses: Map<string, string>;
   executed: Set<string>;
   finished: boolean;
   /** What the job was submitted with, for the queue listing. */
@@ -103,8 +105,19 @@ const BINARY_OUTPUT_KEYS = new Set(['images', 'gifs', 'audio', 'video', 'latents
  * Strings some nodes report for their own panel in the editor: AusBoss's
  * Compare sends a token for its Erase button and the name it would save as.
  * Shown under a result, they were noise beside the text a node meant to show.
+ * So was `animated`, which ComfyUI sends with every video it saves.
  */
-const QUIET_OUTPUT_KEYS = new Set(['pair', 'save_name']);
+const QUIET_OUTPUT_KEYS = new Set(['pair', 'save_name', 'animated']);
+
+/**
+ * Nodes that print for the console's sake. KJNodes' VRAM Debug sits in a graph
+ * to free memory or to make one branch wait for another, and prints two byte
+ * counts every time it does.
+ */
+const QUIET_NODE_CLASSES = new Set(['VRAM_Debug']);
+
+/** Output keys that say which half of a model's answer they carry. */
+const NAMED_TEXT_KEYS = new Set(['answer', 'thinking']);
 
 /**
  * Output keys that carry a *file we can show*.
@@ -181,21 +194,41 @@ function collectFiles(output: Record<string, unknown> | undefined): OutputRef[] 
  * list of node types that will always be out of date, take any array of plain
  * values that is not one of the known binary payloads.
  */
-function collectTexts(output: Record<string, unknown> | undefined): string[] {
+function collectTexts(
+  output: Record<string, unknown> | undefined,
+): { text: string; kind: string | null }[] {
   if (!output) return [];
-  const found: string[] = [];
+  const found: { text: string; kind: string | null }[] = [];
 
   for (const [key, value] of Object.entries(output)) {
     if (BINARY_OUTPUT_KEYS.has(key) || !Array.isArray(value)) continue;
     // A node's own bookkeeping for its panel in the editor, not something it said.
     if (QUIET_OUTPUT_KEYS.has(key) || key.startsWith('ausboss_')) continue;
+    const kind = NAMED_TEXT_KEYS.has(key) ? key : null;
     for (const entry of value) {
-      if (typeof entry === 'string' && entry.trim() !== '') found.push(entry);
-      else if (typeof entry === 'number' || typeof entry === 'boolean') found.push(String(entry));
+      if (typeof entry === 'string' && entry.trim() !== '') found.push({ text: entry, kind });
+      else if (typeof entry === 'number' || typeof entry === 'boolean')
+        found.push({ text: String(entry), kind });
     }
   }
 
   return found;
+}
+
+/** The texts one node printed, under the name a gallery entry shows them by. */
+function textsOf(
+  nodeId: string,
+  output: Record<string, unknown> | undefined,
+  tracked: TrackedPrompt | undefined,
+): TextOutput[] {
+  if (QUIET_NODE_CLASSES.has(tracked?.nodeClasses.get(nodeId) ?? '')) return [];
+  const title = tracked?.nodeTitles.get(nodeId) ?? `Node ${nodeId}`;
+  return collectTexts(output).map(({ text, kind }) => ({
+    nodeId,
+    // The way a preview node is titled by hand to say the same thing.
+    nodeTitle: kind ? `${title} [${kind}]` : title,
+    text,
+  }));
 }
 
 /**
@@ -256,6 +289,15 @@ export class Orchestrator {
    * from its very first frame instead of flashing "Untitled".
    */
   private readonly inFlightSubmits: { title: string; workflowName: string }[] = [];
+  /**
+   * Results that came in before the run they belong to was known here.
+   *
+   * A node whose answer ComfyUI still has reports it the moment the run starts,
+   * which can be before the reply that says what the run is called. There was
+   * nowhere to put it yet, so it was dropped — and what a language model had
+   * written, the one thing kept from run to run, was what went missing.
+   */
+  private early: ComfyExecutedMessage[] = [];
 
   /** Timing for the sampler pass in progress, and when the current node began. */
   private stepTiming: StepTiming | null = null;
@@ -561,8 +603,10 @@ export class Orchestrator {
     });
 
     const nodeTitles = new Map<string, string>();
+    const nodeClasses = new Map<string, string>();
     for (const [nodeId, node] of Object.entries(input.graph)) {
       nodeTitles.set(nodeId, node._meta?.title ?? node.class_type);
+      nodeClasses.set(nodeId, node.class_type);
     }
 
     this.tracked.set(response.prompt_id, {
@@ -571,10 +615,17 @@ export class Orchestrator {
       workflowName: input.workflowName,
       nodeIds: new Set(Object.keys(input.graph)),
       nodeTitles,
+      nodeClasses,
       executed: new Set(),
       finished: false,
       params,
     });
+
+    const waiting = this.early.filter((one) => one.data.prompt_id === response.prompt_id);
+    // Whatever is left belongs to a submit still under way, or to nobody.
+    this.early =
+      this.inFlightSubmits.length > 0 ? this.early.filter((one) => !waiting.includes(one)) : [];
+    for (const message of waiting) this.onExecuted(message);
 
     this.monitor.record('queued', input.title, input.workflowName, response.prompt_id);
 
@@ -869,6 +920,10 @@ export class Orchestrator {
   private onExecuted(message: ComfyExecutedMessage): void {
     const { prompt_id: promptId, node, output } = message.data;
     const tracked = this.tracked.get(promptId);
+    if (!tracked && this.inFlightSubmits.length > 0) {
+      this.early.push(message);
+      return;
+    }
     if (tracked) {
       tracked.executed.add(node);
       this.updateGraphProgress(promptId);
@@ -882,14 +937,12 @@ export class Orchestrator {
      * kind of output that exists purely to tell you what happened was the one
      * kind thrown away.
      */
-    const texts = collectTexts(output);
+    const texts = textsOf(node, output, tracked);
     if (texts.length > 0) {
-      const nodeTitle = tracked?.nodeTitles.get(node) ?? `Node ${node}`;
-      this.store.addTextOutputs(
-        promptId,
-        texts.map((text) => ({ nodeId: node, nodeTitle, text })),
-      );
-      for (const text of texts) this.monitor.record('text', nodeTitle, text, promptId);
+      this.store.addTextOutputs(promptId, texts);
+      for (const { nodeTitle, text } of texts) {
+        this.monitor.record('text', nodeTitle, text, promptId);
+      }
       this.emitGeneration(promptId);
     }
 
@@ -1067,6 +1120,13 @@ export class Orchestrator {
         const images = collectHistoryImages(entry);
         if (images.length > 0) {
           for (const [nodeId, refs] of images) this.store.addImages(record.promptId, nodeId, refs);
+        }
+        // The words as well, unless they did get through before the line went.
+        if (record.texts.length === 0) {
+          const known = this.tracked.get(record.promptId);
+          for (const [nodeId, output] of Object.entries(entry.outputs ?? {})) {
+            this.store.addTextOutputs(record.promptId, textsOf(nodeId, output, known));
+          }
         }
         const failed = entry.status?.status_str === 'error';
         /*

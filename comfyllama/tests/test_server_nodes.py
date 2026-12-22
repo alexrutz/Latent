@@ -413,7 +413,7 @@ class TestPromptWriter(ServerTestCase):
         forget_answers()
         out = ReferencePromptWriter().write(prompt="a fox", segments=2, duration=20,
                                             base_url=self.stub.url, timeout=10, **kwargs)
-        return dict(zip(ReferencePromptWriter.RETURN_NAMES, out))
+        return dict(zip(ReferencePromptWriter.RETURN_NAMES, out["result"]))
 
     def test_one_request_becomes_a_prompt_per_segment(self):
         # In small pieces, so a divider arrives broken across several.

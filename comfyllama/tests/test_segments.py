@@ -197,7 +197,8 @@ class WriterTestCase(BrowseTestCase):
 
         with mock.patch("comfyllama.nodes.remote.media_chat", side_effect=media_chat) as chat:
             out = ReferencePromptWriter().write(**{"prompt": "a fox", **kwargs})
-        return dict(zip(NAMES, out)), chat
+        self.said = out["ui"]
+        return dict(zip(NAMES, out["result"])), chat
 
 
 class TestWriting(WriterTestCase):
@@ -259,6 +260,12 @@ class TestWriting(WriterTestCase):
                        {"system": "Other."}, {"model": "qwen"}):
             _, chat = self.run_node(self.TWO, **{"segments": 2, **change})
             self.assertEqual(chat.call_count, 1, change)
+
+    def test_the_answer_and_the_thinking_are_reported_on_every_run(self):
+        for _ in range(2):  # The second time from the answer it kept.
+            self.run_node("One.")
+            self.assertEqual(self.said, {"answer": ["One."], "thinking": ["thought"]})
+        self.assertTrue(ReferencePromptWriter.HAS_INTERMEDIATE_OUTPUT)
 
     def test_a_random_seed_asks_every_time(self):
         self.run_node("One.", llm_seed=-1)

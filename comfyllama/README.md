@@ -147,7 +147,7 @@ appears; clear the last one and the spare slots go away again. The first-frame
 switch only shows once a video is chosen. Only the drawing changes. Every slot
 is still on the node, in the same order, and still saved, so older workflows,
 the API and Latent read the node exactly as before. Latent's form grows the
-same way, except for slots you chose in App Mode: those always show.
+same way.
 
 It does not condition anything and it does not replace the stock node: it loads
 files and hands them over, which is the whole job.
@@ -274,7 +274,7 @@ and `segments`, how many pieces it is made of (1 to 4).
 | `segments` | The number of segments, for a workflow that takes one. |
 | `multiple_segments`, `segment_index` | The same, the way the long-video workflow asks: whether there are several, and which of "2", "3" and "4" that is, counted from 0. Wire them where its own switch and dropdown went, and the Prompt Writer's dial is the only one to set. |
 | `picture_1`–`9`, `video_1`–`3` with `video_N_audio`, `audio_1`–`3` | The stock **MiniMax H3 Reference to Video** node, or any other node that takes media. |
-| `full_text`, `thinking` | A **Preview Text** node, to read what the LLM wrote. |
+| `full_text`, `thinking` | A **Preview Text** node, to read what the LLM wrote. Latent shows both in a video's details without one. |
 
 **One question, cut into prompts.** The LLM is shown the references under the
 labels H3 will know them by, and writes all the prompts in one answer, so they

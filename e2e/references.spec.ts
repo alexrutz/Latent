@@ -169,7 +169,7 @@ test.describe('reference slots that grow', () => {
     await page.screenshot({ path: 'test-results/120-growing-slots.png' });
   });
 
-  test('shows every slot chosen in App Mode at once, filled or not', async ({ page }) => {
+  test('grows the slots chosen in App Mode, on the form itself', async ({ page }) => {
     await resetState();
     const slots = [
       ...Array.from({ length: 9 }, (_, i) => `picture_${i + 1}`),
@@ -187,8 +187,18 @@ test.describe('reference slots that grow', () => {
     await withApi((ctx) => ctx.post('/api/workflows', { data: { name: 'App Mode', graph } }));
 
     await open(page, '/');
-    await expect(page.getByTestId('image-drop')).toHaveCount(15);
-    await expect(page.getByRole('button', { name: /^Use audio 3/ })).toBeVisible();
+    const drops = page.getByTestId('image-drop');
+    await expect(drops).toHaveCount(3);
+    await expect(page.getByRole('button', { name: /^Use picture 1/ })).toBeVisible();
+    await drops
+      .filter({ hasText: 'Picture 1' })
+      .getByRole('button', { name: 'Browse folders' })
+      .click();
+    const sheet = page.getByRole('dialog', { name: 'Pick a picture' });
+    await sheet.getByRole('button', { name: 'monday', exact: true }).click();
+    await sheet.locator('img[alt="render_0008.png"]').click();
+    await expect(drops).toHaveCount(4);
+    await expect(page.getByRole('button', { name: /^Use picture 2/ })).toBeVisible();
     await page.screenshot({ path: 'test-results/131-app-mode-slots.png', fullPage: true });
   });
 });

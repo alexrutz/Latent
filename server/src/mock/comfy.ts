@@ -887,6 +887,24 @@ export function createMockComfy(options: MockComfyOptions = {}): MockComfy {
             : {},
       });
 
+      /*
+       * The prompt writer as it is on every run after its first: ComfyUI still
+       * has the answer, and reports it before the reply to this very request.
+       */
+      for (const [nodeId, node] of Object.entries(body.prompt)) {
+        if (node.class_type !== 'ReferencePromptWriter') continue;
+        const idea = String(node.inputs.prompt ?? '');
+        send(body.client_id ?? 'anonymous', 'executed', {
+          prompt_id: promptId,
+          node: nodeId,
+          output: {
+            answer: [`integrated_multimodal_description: [Shot 1] ${idea}, told at length.`],
+            thinking: [`What would really happen in "${idea}"? Let me think that through.`],
+          },
+        });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+
       broadcastStatus();
       void drain();
 

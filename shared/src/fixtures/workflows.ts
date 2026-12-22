@@ -660,6 +660,7 @@ export const minimaxReferencePicker: ApiWorkflow = {
 export const referencePromptWriter: ApiWorkflow = {
   '1': {
     class_type: 'ReferencePromptWriter',
+    _meta: { title: 'Prompt Writer' },
     inputs: {
       prompt: 'a fox crosses the valley',
       duration: 40,

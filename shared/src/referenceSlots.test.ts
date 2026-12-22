@@ -78,19 +78,22 @@ describe('reference picker slots that grow as they are filled', () => {
     expect(hidden.has('1.picture_3')).toBe(true);
   });
 
-  it('shows every slot and switch chosen in App Mode, empty or not', () => {
-    const chosen = ['picture_1', 'picture_2', 'picture_3', 'use_picture_3', 'use_video_2'];
-    const graph = picker();
-    graph['1']!._meta = {
-      pinned: Object.fromEntries(
-        [...chosen, 'first_frame_as_picture'].map((name, at) => [name, at]),
-      ),
-    };
-    const shown = shownSlots(graph);
-    expect(shown).toEqual(expect.arrayContaining([...chosen, 'first_frame_as_picture']));
-    // What was not chosen still waits its turn.
-    expect(shown).not.toContain('picture_4');
-    expect(shown).not.toContain('video_2');
+  it('grows the slots chosen in App Mode as well, switches and all', () => {
+    const chosen = Array.from({ length: 9 }, (_, i) => [
+      `picture_${i + 1}`,
+      `use_picture_${i + 1}`,
+    ]);
+    const graph = picker({ picture_1: 'input/a.png' });
+    graph['1']!._meta = { pinned: Object.fromEntries(chosen.flat().map((name, at) => [name, at])) };
+    const main = fitReferenceSlots(buildParamSchema(graph, objectInfoFixture), {}).fields.filter(
+      (field) => !field.hidden && field.group === 'main',
+    );
+    expect(main.map((field) => field.inputName)).toEqual([
+      'picture_1',
+      'use_picture_1',
+      'picture_2',
+      'use_picture_2',
+    ]);
   });
 
   it('leaves every other node alone', () => {

@@ -75,10 +75,7 @@ const SKIPPED_ROLES: ParamRole[] = ['prompt', 'negative_prompt'];
 /** A guard against a pathological graph, not a design constraint. */
 const PRIMARY_LIMIT = 10;
 
-export function buildParamSummary(
-  schema: ParamSchema,
-  values: ParamValues,
-): ParamSummaryItem[] {
+export function buildParamSummary(schema: ParamSchema, values: ParamValues): ParamSummaryItem[] {
   const items: ParamSummaryItem[] = [];
 
   for (const field of schema.fields) {
@@ -178,4 +175,22 @@ export function parseTextOutputName(title: string): TextOutputName {
 export function textOutputLabel(title: string): string {
   const parsed = parseTextOutputName(title);
   return parsed.kind ? `${parsed.name} · ${parsed.kind}` : parsed.name;
+}
+
+/** From here on, two equal texts are the same text rather than a coincidence. */
+const SAME_TEXT_FROM = 40;
+
+/**
+ * The texts to show, each long one once.
+ *
+ * The Prompt Writer says what it wrote, and a preview node wired to it says it
+ * again. The later one stays: that is the preview, titled by whoever put it
+ * there. Short ones all stay — two nodes may both have printed "true".
+ */
+export function withoutRepeatedTexts<T extends { text: string }>(texts: T[]): T[] {
+  return texts.filter(
+    ({ text }, at) =>
+      text.length < SAME_TEXT_FROM ||
+      !texts.slice(at + 1).some((later) => later.text.trim() === text.trim()),
+  );
 }
