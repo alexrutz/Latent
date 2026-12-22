@@ -289,8 +289,9 @@ for a workflow that joins its segments end to end. It only changes the sums;
 the blending itself is done by the workflow.
 
 The LLM gets it as a timetable after your idea: how long the whole video is,
-from when to when each segment runs, and which stretch two neighbours share, so
-that both prompts describe the same thing there. H3 only makes certain lengths, so the video
+from when to when each segment runs, which stretch two neighbours share, so that
+both prompts describe the same thing there, and how many actions there is time
+for, about one for every four seconds. H3 only makes certain lengths, so the video
 lands within a second or so of the duration. The result is shown on the node,
 with a warning when a segment comes out longer than the 15 seconds H3 is made
 for.
@@ -301,8 +302,13 @@ of them, and the numbers agree; empty and switched-off slots are skipped on
 both sides.
 
 **The system prompt** says how to write for H3: MiniMax's six sections, shots
-with their times, and what each kind of label is for. It is on the node to
-change. The rules about segments and dividers are added after it.
+with their times, and what each kind of label is for. It asks for long prompts,
+600 to 700 words each, and for footage that looks unstaged: people busy with
+what they do, at normal speed, with small unplanned things in between. Unless
+your idea asks for it, nobody looks at or reacts to the camera, nobody speaks,
+and there is no music. It is on the node to change. The rules about segments
+and dividers are added after it. A node placed earlier keeps the text it was
+saved with; add a new one to get the current default.
 
 `max_tokens` is 32,768 for the whole answer, thinking included. It has to fit
 in the server's context together with the references. An answer that runs out is

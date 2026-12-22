@@ -97,8 +97,8 @@ class TestTiming(unittest.TestCase):
             "Segment 3: 25.5 to 39.9 seconds of the video",
             "The last 1.6 seconds of each segment are also the first 1.6 seconds of "
             "the next. Describe the same action there in both prompts.",
-            "Inside a prompt, times run from 00:00.000 to 00:14.375. Plan only as much "
-            "action and speech as fits.",
+            "Each segment has time for about 4 actions, each at the speed it really "
+            "takes. If a prompt has cuts, their times lie between 00:00.000 and 00:14.375.",
         ])
 
     def test_the_last_segment_ends_with_the_video(self):
@@ -114,8 +114,11 @@ class TestTiming(unittest.TestCase):
         self.assertNotIn("also the first", timetable)
         self.assertIn("starts exactly where the one before it ended", timetable)
 
+    def test_a_short_video_has_time_for_one_action(self):
+        self.assertIn("It has time for about 1 action, each", plan_timing(5, 1).timetable())
+
     def test_a_long_single_video_is_timed_past_the_minute(self):
-        self.assertIn("to 01:15.", plan_timing(75, 1).timetable())
+        self.assertIn("and 01:15.", plan_timing(75, 1).timetable())
 
     def test_forty_seconds_in_three(self):
         timing = plan_timing(40, 3)
@@ -156,6 +159,15 @@ class TestTheShape(unittest.TestCase):
         self.assertEqual(inputs["overlap"][1]["default"], 39)
         # Latent draws a new `seed` for every picture; this one is not that.
         self.assertNotIn("seed", inputs)
+
+    def test_silence_and_no_music_are_the_default_in_h3s_own_words(self):
+        inputs = ReferencePromptWriter.INPUT_TYPES()["required"]
+        system = inputs["system"][1]["default"]
+        # MiniMax's guide: `N/A` is how a prompt says there is no music.
+        self.assertTrue(system.endswith("\nnon_diegetic_music: N/A"))
+        self.assertIn("By default nobody speaks", system)
+        self.assertIn("Nobody looks into it", system)
+        self.assertEqual(inputs["thinking"][1]["default"], "on")
 
     def test_only_a_random_llm_seed_always_reruns(self):
         self.assertTrue(math.isnan(ReferencePromptWriter.IS_CHANGED(llm_seed=-1)))
@@ -245,6 +257,21 @@ class TestWriting(WriterTestCase):
         _, chat = self.run_node("One.", llm_seed=-1)
         self.assertEqual(chat.call_count, 1)
 
+    def test_a_forgotten_music_line_is_put_back_as_none(self):
+        body = "integrated_multimodal_description: [Shot 1] A fox.\n\noverall_soundscape: Wind."
+        out, _ = self.run_node(body)
+        self.assertEqual(out["prompt_1"], body + "\n\nnon_diegetic_music: N/A")
+        with_music = body + "\n\n**non_diegetic_music:** A cello."
+        out, _ = self.run_node(with_music, llm_seed=1)
+        self.assertEqual(out["prompt_1"], with_music)
+        # Not H3's format, so none of our business.
+        out, _ = self.run_node("A fox runs.", llm_seed=2)
+        self.assertEqual(out["prompt_1"], "A fox runs.")
+
+    def test_the_llm_is_told_there_are_no_references(self):
+        _, chat = self.run_node("One.")
+        self.assertIn("There are no references.", chat.call_args.args[2])
+
     def test_nothing_to_work_from_is_refused(self):
         with self.assertRaisesRegex(ValueError, "nothing to write"):
             self.run_node(prompt="  ")
@@ -268,6 +295,7 @@ class TestTheMedia(WriterTestCase):
         # The stock node skips the empty one, and so numbers them the same way.
         self.assertEqual([(r["label"], r["name"]) for r in chat.call_args.kwargs["references"]],
                          [("<Picture 1>", "a.png"), ("<Picture 2>", "c.png")])
+        self.assertIn("The references are: <Picture 1>, <Picture 2>.", chat.call_args.args[2])
 
     def test_a_clip_comes_out_and_its_first_frame_fills_picture_1(self):
         write_clip(os.path.join(self.root, "walk.mp4"), seconds=1.0, fps=24)

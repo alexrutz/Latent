@@ -980,7 +980,7 @@ export const objectInfoFixture: ObjectInfo = {
         system: ['STRING', { default: 'Write the prompt.', multiline: true }],
         base_url: ['STRING', { default: 'http://127.0.0.1:8080' }],
         model: ['STRING', { default: 'auto' }],
-        thinking: [['auto', 'on', 'off'], { default: 'auto' }],
+        thinking: [['auto', 'on', 'off'], { default: 'on' }],
         max_tokens: ['INT', { default: 32768, min: 0, max: 1048576 }],
         temperature: ['FLOAT', { default: 0.7, min: 0.0, max: 5.0, step: 0.01 }],
         top_p: ['FLOAT', { default: 0.95, min: 0.0, max: 1.0, step: 0.01 }],
