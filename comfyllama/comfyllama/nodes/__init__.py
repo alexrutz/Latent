@@ -11,6 +11,7 @@ from .refpicker import (
     MiniMaxH3StartingImage,
     MiniMaxH3VideoDuration,
 )
+from .segments import ReferencePromptWriter
 from .loaders import LlamaCppLoader, LlamaCppUnload, LlamaCppVisionLoader
 from .presets import LlamaServerPresetChat
 from .remote import (LlamaServerChat, LlamaServerComplete, LlamaServerConnect,
@@ -48,6 +49,7 @@ NODE_CLASS_MAPPINGS = {
     "MiniMaxH3VideoDuration": MiniMaxH3VideoDuration,
     "MiniMaxH3StartingImage": MiniMaxH3StartingImage,
     "ComfyllamaScaleVideo": ScaleVideo,
+    "ReferencePromptWriter": ReferencePromptWriter,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -78,6 +80,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "MiniMaxH3VideoDuration": "Reference Video Duration (MiniMax H3)",
     "MiniMaxH3StartingImage": "Starting Image (MiniMax H3)",
     "ComfyllamaScaleVideo": "Scale Video (frame by frame)",
+    "ReferencePromptWriter": "Reference Picker + Prompt Writer",
 }
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"]

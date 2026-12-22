@@ -51,6 +51,7 @@ These have nothing to do with llama.cpp and work on their own.
 | **Empty Latent (Aspect Ratio + Megapixels)** | An empty latent sized by picking a ratio and a megapixel budget instead of typing width and height, or by borrowing either from a connected picture. Handles SD1.5/SDXL, SD3/Flux and Krea 2 latents. |
 | **Load Image (Folder Browser)** | An image input with a file browser behind it: subfolders, thumbnails, a search box and sorting, over the folders the server allows. See [Browsing folders](#browsing-folders). |
 | **MiniMax H3 Reference Picker** | Fifteen reference slots — nine pictures, three videos, three audio — each picked with the folder browser, each with a switch, each on its own output, for wiring into the stock MiniMax H3 node. See [Picking reference material](#picking-reference-material). |
+| **Reference Picker + Prompt Writer** | The picker's slots, one idea, a duration and a number of segments. An LLM writes the prompt of every segment in one go; out come `prompt_1` to `prompt_4`, the size, the length and every reference on its own output. See [Writing the prompts too](#writing-the-prompts-too). |
 | **Reference Video Duration (MiniMax H3)** | How long a clip from the picker is — whole seconds for the API node's `duration`, a frame count for the native node's `length`, and the exact figures. See [How long a reference clip is](#how-long-a-reference-clip-is). |
 | **Starting Image (MiniMax H3)** | The starting frame as a node of its own: passes the picker's `picture_1` on to the starting-frame chain, and is the one node to bypass for a video with no starting frame. Wire an rgthree Relay to watch it so the AddGuide nodes follow. |
 | **Scale Video (frame by frame)** | A smaller (or larger) copy of a video, decoded, scaled and encoded one frame at a time, so a long clip never has to fit in memory as ComfyUI's Get Video Components → Image Scale route needs. Follows a Trim Video in front of it (only that stretch is read), turns a clip filmed on its side upright, keeps the sound, writes H.264 + AAC. Latent's Cut screen uses it to export smaller clips. |
@@ -257,6 +258,51 @@ The picker records the frame rate it resampled to on the frames it hands out,
 so the seconds here agree with its `video_fps` without it being set twice; the
 node's own `fps` is only used for frames that came from somewhere else. An empty
 slot gives `duration` = `min_duration` and zeros for the rest.
+
+## Writing the prompts too
+
+**Reference Picker + Prompt Writer** is the picker with an LLM in it. Choose
+your pictures, clips and sounds, write one idea for the whole video in
+`prompt`, and set two dials: `duration`, how long the whole video should be,
+and `segments`, how many pieces it is made of (1 to 4).
+
+| Output | Wire it into |
+| --- | --- |
+| `prompt_1` to `prompt_4` | The prompt of each segment. Past the number of segments they are empty. |
+| `width`, `height` | The size, from the aspect ratio and megapixels or from picture 1. |
+| `segment_seconds`, `segment_length` | How long one segment is: seconds for a workflow's "Duration per segment", frames for an H3 node's `length`. |
+| `segments` | The number of segments, for a workflow that takes one. |
+| `picture_1`–`9`, `video_1`–`3` with `video_N_audio`, `audio_1`–`3` | The stock **MiniMax H3 Reference to Video** node, or any other node that takes media. |
+| `full_text`, `thinking` | A **Preview Text** node, to read what the LLM wrote. |
+
+**One question, cut into prompts.** The LLM is shown the references under the
+labels H3 will know them by, and writes all the prompts in one answer, so they
+tell one story. It puts a line like `=== SEGMENT 2 ===` before each, and the
+node cuts the text there. If a segment is missing it asks once more, then stops
+with an error: a long-video workflow reads a blank prompt as "the same as
+segment 1", and would not say so.
+
+**The timing.** In the long-video workflows neighbouring segments share 39
+frames, about 1.6 seconds, and the node counts that in: 40 seconds in three
+segments is 14.4 seconds each. H3 only makes certain lengths, so the video
+lands within a second or so of the duration. The result is shown on the node,
+with a warning when a segment comes out longer than the 15 seconds H3 is made
+for.
+
+**The labels.** `<Picture 2>` is the second picture H3 is given, not the slot
+called `picture_2`. Wire the references in the same order as on the node, all
+of them, and the numbers agree; empty and switched-off slots are skipped on
+both sides.
+
+**The system prompt** says how to write for H3: MiniMax's six sections, shots
+with their times, and what each kind of label is for. It is on the node to
+change. The rules about segments and dividers are added after it.
+
+`max_tokens` is 32,768 for the whole answer, thinking included. It has to fit
+in the server's context together with the references. An answer that runs out is
+refused rather than cut. The prompts are kept until something the LLM sees
+changes; for new ones from the same idea change `llm_seed`, or set it to -1 for
+new ones every run.
 
 ## Reading what a model file says about itself
 

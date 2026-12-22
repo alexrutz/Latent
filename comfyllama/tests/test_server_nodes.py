@@ -118,7 +118,8 @@ class StubHandler(BaseHTTPRequestHandler):
                        for piece in state["pieces"]]
             if state.get("stream_error") is not None:
                 events.append(state["stream_error"])
-            events.append({"choices": [{"delta": {}, "finish_reason": "stop"}]})
+            events.append({"choices": [{"delta": {}, "finish_reason":
+                                         state.get("finish_reason", "stop")}]})
             return self._sse(events)
         if self.path == "/completion":
             if state["error"]:
@@ -182,6 +183,7 @@ class ServerTestCase(unittest.TestCase):
         self.stub.state["requests"].clear()
         self.stub.state["pieces"] = ["Hello", " world"]
         self.stub.state["reasoning_pieces"] = []
+        self.stub.state["finish_reason"] = "stop"
         self.stub.state["error"] = None
         self.stub.state["models"] = ["stub-model", "big-model"]
         self.stub.state["strict_models"] = False
@@ -398,6 +400,39 @@ class TestPayloads(unittest.TestCase):
         self.assertEqual(apply_grammar({}, obj, native=False)["response_format"],
                          {"type": "json_object"})
         self.assertEqual(apply_grammar({}, None, native=False), {})
+
+
+class TestPromptWriter(ServerTestCase):
+    """The segment prompts, over the wire the way a real server sends them."""
+
+    ANSWER = "=== SEGMENT 1 ===\nOne.\n\n=== SEGMENT 2 ===\nTwo."
+
+    def write(self, **kwargs):
+        from comfyllama.nodes.segments import ReferencePromptWriter, forget_answers
+
+        forget_answers()
+        out = ReferencePromptWriter().write(prompt="a fox", segments=2, duration=20,
+                                            base_url=self.stub.url, timeout=10, **kwargs)
+        return dict(zip(ReferencePromptWriter.RETURN_NAMES, out))
+
+    def test_one_request_becomes_a_prompt_per_segment(self):
+        # In small pieces, so a divider arrives broken across several.
+        self.stub.state["pieces"] = [self.ANSWER[i:i + 5] for i in range(0, len(self.ANSWER), 5)]
+        self.stub.state["reasoning_pieces"] = ["Let me ", "think."]
+        out = self.write()
+        self.assertEqual((out["prompt_1"], out["prompt_2"], out["prompt_3"]), ("One.", "Two.", ""))
+        self.assertEqual(out["thinking"], "Let me think.")
+        asked = [r for r in self.stub.state["requests"] if r["path"] == "/v1/chat/completions"]
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(asked[0]["payload"]["max_tokens"], 32768)
+        # Free to think first: nothing holds the answer to a grammar.
+        self.assertNotIn("response_format", asked[0]["payload"])
+
+    def test_an_answer_the_server_cut_off_is_refused(self):
+        self.stub.state["pieces"] = [self.ANSWER]
+        self.stub.state["finish_reason"] = "length"
+        with self.assertRaisesRegex(ValueError, "ran out of tokens"):
+            self.write()
 
 
 class TestConnectNode(ServerTestCase):

@@ -768,8 +768,9 @@ test.describe('the phone ergonomics pass', () => {
     await open(page, '/');
 
     const chips = page.getByRole('button', { name: /^(Steps|CFG|Sampler|Scheduler|Denoise)/ });
+    // The form is drawn a moment after the page, and `count` does not wait.
+    await expect(chips.nth(2)).toBeVisible();
     const count = await chips.count();
-    expect(count).toBeGreaterThanOrEqual(3);
 
     const rows = new Set<number>();
     for (let index = 0; index < count; index += 1) {

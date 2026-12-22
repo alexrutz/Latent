@@ -35,14 +35,19 @@ def model_input(where: str = "this request") -> tuple:
 
 
 def _chat(connection, conversation, thinking, max_tokens, temperature, top_p, seed,
-          sampling, grammar, model="") -> Tuple[str, str]:
-    """Run a remote chat completion, split into ``(answer, thinking)``."""
+          sampling, grammar, model="", outcome=None) -> Tuple[str, str]:
+    """Run a remote chat completion, split into ``(answer, thinking)``.
+
+    ``outcome``, when given, is told why the answer ended: ``finish_reason``.
+    """
     kwargs = sampler_kwargs(max_tokens=max_tokens, temperature=temperature,
                             top_p=top_p, seed=seed, sampling=sampling)
     payload = apply_grammar(build_payload(kwargs, native=False), grammar, native=False)
     payload = apply_thinking(payload, thinking)
     payload = apply_model(payload, connection, model)
-    raw, reasoning_field, _ = stream_chat(connection, conversation, payload)
+    raw, reasoning_field, reason = stream_chat(connection, conversation, payload)
+    if outcome is not None:
+        outcome["finish_reason"] = reason
     text, thought = split_thinking(raw)
     return text, combine(reasoning_field, thought)
 
@@ -56,7 +61,8 @@ NO_VIDEO = "video input is not supported"
 def media_chat(server, system, prompt, history, *, image=None, video=None, audio=None,
                references=None, video_mode="auto", video_frames=8, max_size=1024,
                quality=90, thinking="auto", max_tokens=512, temperature=0.7,
-               top_p=0.95, seed=-1, sampling=None, grammar=None, model=""):
+               top_p=0.95, seed=-1, sampling=None, grammar=None, model="",
+               outcome=None):
     """One chat turn with media, sent the way this server's model can take it.
 
     Two decisions are made here rather than left to the person wiring the
@@ -73,7 +79,9 @@ def media_chat(server, system, prompt, history, *, image=None, video=None, audio
       on ``auto``, when the server says the model takes video), and as frames
       otherwise. A server that refuses the clip gets the frames instead.
 
-    Returns ``(text, thinking, conversation)``.
+    Returns ``(text, thinking, conversation)``. ``outcome``, when given, is a
+    dict told why the answer ended, as ``finish_reason``: "length" is an answer
+    that was cut off.
     """
     has_video = video is not None or any(
         (r or {}).get("kind") == "video" for r in (references or []))
@@ -98,7 +106,7 @@ def media_chat(server, system, prompt, history, *, image=None, video=None, audio
         conversation = _messages(system, prompt, history, content=content)
         try:
             text, thought = _chat(server, conversation, thinking, max_tokens, temperature,
-                                  top_p, seed, sampling, grammar, model)
+                                  top_p, seed, sampling, grammar, model, outcome)
             return text, thought, conversation
         except LlamaServerError as error:
             message = str(error).lower()

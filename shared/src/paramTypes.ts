@@ -53,6 +53,8 @@ export type ParamRole =
    * seconds rather than frames, because that is what the audio nodes take.
    */
   | 'seconds'
+  /** How many pieces a long video is made of: set together with its length. */
+  | 'segments'
   | 'batch_size'
   | 'steps'
   | 'cfg'

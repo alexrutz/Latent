@@ -225,14 +225,18 @@ function isImageLoaderInput(classType: string, inputName: string, options: Input
  * memory, which is no way to choose a picture.
  */
 const FOLDER_IMAGE_CLASS = 'LoadImageFromFolder';
-const REFERENCE_PICKER_CLASS = 'MiniMaxH3ReferencePicker';
+/** The reference picker, and the prompt writer with the same slots. */
+export const REFERENCE_PICKER_CLASSES = new Set([
+  'MiniMaxH3ReferencePicker',
+  'ReferencePromptWriter',
+]);
 
 /** Which kind of file a browsed slot takes, from the name of the slot. */
 export function browseKindOf(field: {
   classType: string;
   inputName: string;
 }): 'image' | 'video' | 'audio' {
-  if (field.classType !== REFERENCE_PICKER_CLASS) return 'image';
+  if (!REFERENCE_PICKER_CLASSES.has(field.classType)) return 'image';
   if (field.inputName.startsWith('video_')) return 'video';
   if (field.inputName.startsWith('audio_')) return 'audio';
   return 'image';
@@ -240,7 +244,7 @@ export function browseKindOf(field: {
 
 function isFolderImageInput(classType: string, inputName: string): boolean {
   if (classType === FOLDER_IMAGE_CLASS) return inputName === 'image';
-  if (classType !== REFERENCE_PICKER_CLASS) return false;
+  if (!REFERENCE_PICKER_CLASSES.has(classType)) return false;
   return /^(picture|video|audio)_\d+$/.test(inputName);
 }
 
@@ -470,6 +474,7 @@ function detectRole(
   if (LENGTH_INPUTS.has(inputName)) return 'length';
   if (FRAME_RATE_INPUTS.has(inputName)) return 'frame_rate';
   if (SECONDS_INPUTS.has(inputName)) return 'seconds';
+  if (classType === 'ReferencePromptWriter' && inputName === 'segments') return 'segments';
   if (inputName === 'batch_size') return 'batch_size';
   if (LORA_INPUTS.has(inputName)) return 'lora';
   if (VAE_INPUTS.has(inputName)) return 'vae';
@@ -496,6 +501,7 @@ const MAIN_ROLE_ORDER: ParamRole[] = [
   'length',
   'frame_rate',
   'seconds',
+  'segments',
   'batch_size',
   'steps',
   'cfg',

@@ -1,9 +1,11 @@
 import {
   loadImageFromFolder,
   minimaxReferencePicker,
+  referencePromptWriter,
   sd15Txt2Img,
 } from '../shared/src/fixtures/workflows.js';
-import { expect, test } from './support/servers.js';
+import { request as apiRequest } from '@playwright/test';
+import { comfyUrl, expect, test } from './support/servers.js';
 import { withApi, open, resetState } from './support/helpers.js';
 
 /**
@@ -165,6 +167,45 @@ test.describe('reference slots that grow', () => {
     await expect(slots).toHaveCount(4);
     await expect(slots.filter({ hasText: 'Picture 3' })).toHaveCount(0);
     await page.screenshot({ path: 'test-results/120-growing-slots.png' });
+  });
+});
+
+/** comfyllama's prompt writer: the picker's slots, one idea, and two dials. */
+test.describe('the prompt writer', () => {
+  test.beforeEach(async () => {
+    await resetState();
+    await withApi((ctx) =>
+      ctx.post('/api/workflows', { data: { name: 'Writer', graph: referencePromptWriter } }),
+    );
+  });
+
+  test('shows its idea and one slot per kind, and runs with the settings', async ({ page }) => {
+    await open(page, '/');
+    const idea = page.getByText('a fox crosses the valley');
+    await expect(idea).toBeVisible();
+    const slots = page.getByTestId('image-drop');
+    await expect(slots).toHaveCount(3);
+    await expect(slots.filter({ hasText: 'Picture 1' })).toBeVisible();
+    // Both dials on the form itself, side by side with the size.
+    await page.getByText('Segments', { exact: true }).scrollIntoViewIfNeeded();
+    await expect(page.getByText('Duration', { exact: true })).toBeVisible();
+    await page.screenshot({ path: 'test-results/130-prompt-writer.png' });
+
+    await idea.fill('a hare on the ridge');
+    await page.getByRole('button', { name: /^Generate/ }).click();
+    const mock = await apiRequest.newContext({ baseURL: comfyUrl() });
+    await expect
+      .poll(async () => {
+        const history = (await (await mock.get('/history')).json()) as Record<
+          string,
+          { prompt?: [number, string, Record<string, { inputs: Record<string, unknown> }>] }
+        >;
+        return Object.values(history)
+          .map((entry) => entry.prompt?.[2]['1']?.inputs)
+          .find((inputs) => inputs?.prompt === 'a hare on the ridge');
+      })
+      .toMatchObject({ duration: 40, segments: 3, max_tokens: 32768, llm_seed: 0 });
+    await mock.dispose();
   });
 });
 

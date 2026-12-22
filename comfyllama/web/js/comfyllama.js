@@ -226,9 +226,13 @@ const CONNECT_NODE = "LlamaServerConnect";
 // The all-in-one node carries its own address and credentials, and only
 // borrows a connect node's when one is wired to its `server` input.
 const ALL_IN_ONE_NODE = "LlamaServerLLM";
+const PROMPT_WRITER_NODE = "ReferencePromptWriter";
+// The nodes that carry their own address that way.
+const OWN_ADDRESS_NODES = new Set([ALL_IN_ONE_NODE, PROMPT_WRITER_NODE]);
 const MODEL_PICKER_NODES = new Set([
 	CONNECT_NODE,
 	ALL_IN_ONE_NODE,
+	PROMPT_WRITER_NODE,
 	"LlamaServerChat",
 	"LlamaServerVisionChat",
 	"LlamaServerComplete",
@@ -247,7 +251,7 @@ function findConnectNode(node) {
 		return node;
 	}
 	const slot = node.inputs?.findIndex((input) => input.name === "server");
-	if (node.type === ALL_IN_ONE_NODE && (slot === undefined || slot < 0 || node.inputs[slot].link == null)) {
+	if (OWN_ADDRESS_NODES.has(node.type) && (slot === undefined || slot < 0 || node.inputs[slot].link == null)) {
 		return node;
 	}
 	if (slot === undefined || slot < 0) {

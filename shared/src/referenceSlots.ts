@@ -1,3 +1,4 @@
+import { REFERENCE_PICKER_CLASSES } from './paramSchema.js';
 import type { ParamField, ParamSchema, ParamValues } from './paramTypes.js';
 
 /**
@@ -12,7 +13,6 @@ import type { ParamField, ParamSchema, ParamValues } from './paramTypes.js';
  * Only what is drawn changes. Every slot is still in the schema and its value
  * still goes to ComfyUI, so nothing about a run depends on what is on screen.
  */
-const PICKER_CLASS = 'MiniMaxH3ReferencePicker';
 const SLOT = /^(picture|video|audio)_(\d+)$/;
 
 /** `video_2` → its kind and number; anything else → null. */
@@ -42,7 +42,7 @@ export function hiddenReferenceSlots(schema: ParamSchema, values: ParamValues): 
   const byId = new Map(schema.fields.map((field) => [field.id, field]));
 
   for (const field of schema.fields) {
-    if (field.classType !== PICKER_CLASS || field.hidden) continue;
+    if (!REFERENCE_PICKER_CLASSES.has(field.classType) || field.hidden) continue;
     const slot = referenceSlotOf(field.inputName);
     if (!slot) continue;
     const key = `${field.nodeId}\u0000${slot.kind}`;
@@ -67,7 +67,11 @@ export function hiddenReferenceSlots(schema: ParamSchema, values: ParamValues): 
   }
 
   for (const field of schema.fields) {
-    if (field.classType !== PICKER_CLASS || field.inputName !== 'first_frame_as_picture') continue;
+    if (
+      !REFERENCE_PICKER_CLASSES.has(field.classType) ||
+      field.inputName !== 'first_frame_as_picture'
+    )
+      continue;
     // Only where the node's videos are fields at all: a video wired in from
     // another node is not one, and the switch then still has work to do.
     const hasVideoFields = [...groups.keys()].includes(`${field.nodeId}\u0000video`);

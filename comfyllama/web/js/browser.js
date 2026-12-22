@@ -31,6 +31,7 @@ const THUMB = "/comfyllama/browse/thumb";
 const BROWSER_NODES = new Set([
 	"LoadImageFromFolder",
 	"MiniMaxH3ReferencePicker",
+	"ReferencePromptWriter",
 ]);
 
 /** The fallback for `LoadImageFromFolder`, which predates the declaration. */

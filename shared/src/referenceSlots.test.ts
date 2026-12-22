@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { objectInfoFixture } from './fixtures/objectInfo.js';
-import { buildParamSchema } from './paramSchema.js';
+import { referencePromptWriter } from './fixtures/workflows.js';
+import { LLAMA_SERVER_NODE_CLASSES } from './modelServer.js';
+import { browseKindOf, buildParamSchema } from './paramSchema.js';
 import type { ApiWorkflow } from './comfyTypes.js';
 import { fitReferenceSlots, hiddenReferenceSlots, referenceSlotOf } from './referenceSlots.js';
 
@@ -82,5 +84,48 @@ describe('reference picker slots that grow as they are filled', () => {
       objectInfoFixture,
     );
     expect(fitReferenceSlots(schema, {})).toBe(schema);
+  });
+});
+
+describe('the prompt writer, which has the same slots', () => {
+  const schema = buildParamSchema(referencePromptWriter, objectInfoFixture);
+  const byName = (name: string) => schema.fields.find((field) => field.id === `1.${name}`);
+
+  it('is a known node whose idea is the prompt of the form', () => {
+    expect(schema.missingNodeTypes).toEqual([]);
+    expect(byName('prompt')?.role).toBe('prompt');
+    expect(byName('prompt')?.defaultValue).toBe('a fox crosses the valley');
+  });
+
+  it('grows its slots, and browses each for its own kind of file', () => {
+    expect(shownSlots(referencePromptWriter).sort()).toEqual(
+      ['audio_1', 'picture_1', 'use_audio_1', 'use_picture_1', 'use_video_1', 'video_1'].sort(),
+    );
+    expect(browseKindOf(byName('video_1')!)).toBe('video');
+    expect(browseKindOf(byName('audio_1')!)).toBe('audio');
+  });
+
+  it('has a dial for the duration, one for the segments, and the size', () => {
+    expect(byName('duration')).toMatchObject({ control: 'float', min: 1, max: 60 });
+    expect(byName('segments')).toMatchObject({ control: 'int', min: 1, max: 4 });
+    expect(byName('aspect_ratio')?.control).toBe('combo');
+    expect(byName('megapixels')?.control).toBe('float');
+  });
+
+  it('keeps the dials on the form, and what only the LLM is shown under Advanced', () => {
+    for (const name of ['duration', 'segments', 'aspect_ratio', 'megapixels']) {
+      expect(byName(name)?.group, name).toBe('main');
+    }
+    expect(byName('clip_frames')?.group).toBe('advanced');
+  });
+
+  it('is pointed at the model server Latent is set to', () => {
+    expect(LLAMA_SERVER_NODE_CLASSES).toContain('ReferencePromptWriter');
+  });
+
+  it("keeps the LLM's own seed out of the image seeds", () => {
+    expect(schema.fields.filter((field) => field.role === 'seed').map((f) => f.id)).toEqual([
+      '3.seed',
+    ]);
   });
 });
