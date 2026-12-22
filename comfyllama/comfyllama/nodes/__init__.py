@@ -6,6 +6,7 @@ from .browser import LoadImageFromFolder
 from .generation import (LlamaCppChat, LlamaCppComplete, LlamaCppGrammar,
                          LlamaCppSampling, LlamaCppVisionChat)
 from .latent import EmptyLatentByAspectRatio
+from .longvideo import LongVideoConditioning, SaveLongVideo
 from .refpicker import (
     MiniMaxH3ReferencePicker,
     MiniMaxH3StartingImage,
@@ -50,6 +51,8 @@ NODE_CLASS_MAPPINGS = {
     "MiniMaxH3StartingImage": MiniMaxH3StartingImage,
     "ComfyllamaScaleVideo": ScaleVideo,
     "ReferencePromptWriter": ReferencePromptWriter,
+    "MiniMaxH3LongVideo": LongVideoConditioning,
+    "MiniMaxH3SaveLongVideo": SaveLongVideo,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -81,6 +84,8 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "MiniMaxH3StartingImage": "Starting Image (MiniMax H3)",
     "ComfyllamaScaleVideo": "Scale Video (frame by frame)",
     "ReferencePromptWriter": "Prompt Writer",
+    "MiniMaxH3LongVideo": "Long Video (MiniMax H3)",
+    "MiniMaxH3SaveLongVideo": "Save Long Video (MiniMax H3)",
 }
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"]

@@ -28,12 +28,17 @@ from ..server import AUTH_MODES, LlamaServer
 from .common import VIDEO_MODES, thinking_input
 from .latent import (FROM_IMAGE_OFF, FROM_IMAGE_RATIO, FROM_IMAGE_RESOLUTION,
                      RATIO_LABELS, image_size, plan_dimensions)
+from .longvideo import LONG_VIDEO_TYPE, LongVideo
 from .refpicker import (CATEGORY_MINIMAX, MAX_AUDIOS, MAX_PICTURES,
                         MAX_VIDEO_SECONDS, MAX_VIDEOS, TARGET_FPS,
                         MiniMaxH3ReferencePicker, _slot, _switch)
 
-#: How many segments the long-video workflows are built for.
-MAX_SEGMENTS = 4
+#: How many segments a video can have: three and a half minutes of 15 seconds.
+MAX_SEGMENTS = 16
+
+#: How many of them have a prompt output of their own. The rest, like these, are
+#: in 'long_video'.
+PROMPT_OUTPUTS = 4
 
 #: What somebody does in one go, such as pouring a cup, takes about this long.
 SECONDS_PER_ACTION = 4
@@ -367,7 +372,7 @@ class ReferencePromptWriter:
                                "references.",
                 }),
                 "duration": ("FLOAT", {
-                    "default": 10.0, "min": 1.0, "max": 60.0, "step": 0.5,
+                    "default": 10.0, "min": 1.0, "max": 240.0, "step": 0.5,
                     "tooltip": "How long the whole video should be, in seconds. "
                                "The node works out how long each segment has to "
                                "be, counting the frames neighbouring segments "
@@ -378,7 +383,8 @@ class ReferencePromptWriter:
                     "default": 1, "min": 1, "max": MAX_SEGMENTS,
                     "tooltip": "How many segments the video is made of, and so "
                                "how many prompts are written. H3 is made for "
-                               "segments of up to 15 seconds.",
+                               "segments of up to 15 seconds. More than 4 need "
+                               "'long_video' wired into Long Video (MiniMax H3).",
                 }),
                 "size_from": (SIZE_FROM, {
                     "default": SIZE_FROM_RATIO,
@@ -483,22 +489,23 @@ class ReferencePromptWriter:
                                "Replaces base_url and the credentials.",
                 }),
             },
-            "hidden": {"unique_id": "UNIQUE_ID"},
+            "hidden": {"unique_id": "UNIQUE_ID", "graph": "PROMPT"},
         }
 
     RETURN_TYPES = (
-        *(["STRING"] * MAX_SEGMENTS),
+        *(["STRING"] * PROMPT_OUTPUTS),
         "INT", "INT", "FLOAT", "INT", "INT",
         *MiniMaxH3ReferencePicker.RETURN_TYPES[:-1],
         "STRING", "STRING",
         # After everything else, so wires saved before these existed stay put.
-        "BOOLEAN", "INT",
+        "BOOLEAN", "INT", LONG_VIDEO_TYPE,
     )
     RETURN_NAMES = (
-        *[f"prompt_{index}" for index in range(1, MAX_SEGMENTS + 1)],
+        *[f"prompt_{index}" for index in range(1, PROMPT_OUTPUTS + 1)],
         "width", "height", "segment_seconds", "segment_length", "segments",
         *MiniMaxH3ReferencePicker.RETURN_NAMES[:-1],
         "full_text", "thinking", "multiple_segments", "segment_index",
+        "long_video",
     )
     FUNCTION = "write"
     CATEGORY = CATEGORY_MINIMAX
@@ -524,8 +531,16 @@ class ReferencePromptWriter:
         return MiniMaxH3ReferencePicker.VALIDATE_INPUTS(**_picker_values(kwargs))
 
     def write(self, prompt: str = "", duration: float = 10.0, segments: int = 1,
-              overlap: int = DEFAULT_OVERLAP, unique_id: Any = None, **kwargs):
+              overlap: int = DEFAULT_OVERLAP, unique_id: Any = None,
+              graph: Any = None, **kwargs):
         timing = plan_timing(duration, segments, overlap)
+        if timing.count > PROMPT_OUTPUTS and graph is not None and not self._is_wired(
+                graph, unique_id, self.RETURN_NAMES.index("long_video")):
+            # Asked before the LLM is: there is no output for its fifth prompt.
+            raise ValueError(
+                f"{timing.count} segments are more than the {PROMPT_OUTPUTS} prompt "
+                "outputs can carry. Wire 'long_video' into a Long Video (MiniMax H3) "
+                f"node, or set segments to {PROMPT_OUTPUTS} or fewer.")
 
         *media, references = MiniMaxH3ReferencePicker().pick(**{
             "video_fps": TARGET_FPS, "video_seconds": MAX_VIDEO_SECONDS,
@@ -535,14 +550,25 @@ class ReferencePromptWriter:
         width, height = _size(media[0], kwargs)
         texts, full_text, thought = self._ask(prompt, timing, references, kwargs)
         # Past the count there is nothing to say, and nothing is what goes out.
-        texts = texts + [""] * (MAX_SEGMENTS - len(texts))
+        whole = LongVideo(tuple(texts), width, height, timing.window,
+                          shared_frames(timing.count, timing.window, timing.overlap),
+                          tuple(media))
+        texts = (texts + [""] * PROMPT_OUTPUTS)[:PROMPT_OUTPUTS]
         # Under these names Latent shows them with the video, no preview needed.
         said = {"answer": [full_text], **({"thinking": [thought]} if thought else {})}
         return {"ui": said, "result": (*texts, width, height, timing.segment_seconds, timing.window,
                 timing.count, *media, full_text, thought,
                 # How the long-video workflow asks: whether there are several,
                 # and which of its choices, "2", "3" and "4", that is.
-                timing.count > 1, max(0, timing.count - 2))}
+                timing.count > 1, max(0, timing.count - 2), whole)}
+
+    @staticmethod
+    def _is_wired(graph: Dict[str, Any], node_id: Any, output: int) -> bool:
+        """Whether anything in this run takes that output of this node."""
+        return any(
+            isinstance(value, list) and len(value) == 2
+            and str(value[0]) == str(node_id) and value[1] == output
+            for node in graph.values() for value in (node.get("inputs") or {}).values())
 
     # ------------------------------------------------------------------
 

@@ -916,12 +916,13 @@ export const objectInfoFixture: ObjectInfo = {
       'STRING',
       'BOOLEAN',
       'INT',
+      'COMFYLLAMA_LONG_VIDEO',
     ],
     input: {
       required: {
         prompt: ['STRING', { default: '', multiline: true, dynamicPrompts: true }],
-        duration: ['FLOAT', { default: 10.0, min: 1.0, max: 60.0, step: 0.5 }],
-        segments: ['INT', { default: 1, min: 1, max: 4 }],
+        duration: ['FLOAT', { default: 10.0, min: 1.0, max: 240.0, step: 0.5 }],
+        segments: ['INT', { default: 1, min: 1, max: 16 }],
         size_from: [
           ['aspect ratio', "picture 1's shape", "picture 1's size"],
           { default: 'aspect ratio' },

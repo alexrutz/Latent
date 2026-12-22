@@ -127,8 +127,8 @@ class TestTiming(unittest.TestCase):
 
     def test_segments_longer_than_h3_is_made_for_are_said_so(self):
         self.assertIn("use more segments", plan_timing(40, 2).describe())
-        self.assertIn("longer than", plan_timing(60, 4).describe())
-        self.assertNotIn("use more", plan_timing(60, 4).describe())
+        self.assertIn("longer than", plan_timing(400, MAX_SEGMENTS).describe())
+        self.assertNotIn("use more", plan_timing(400, MAX_SEGMENTS).describe())
         self.assertNotIn("longer", plan_timing(15, 1).describe())
 
 
@@ -146,7 +146,8 @@ class TestTheShape(unittest.TestCase):
                            ("video_3_audio", "AUDIO"), ("audio_3", "AUDIO")):
             self.assertEqual(types[name], kind)
         # In the order they were added: a saved wire is a position.
-        self.assertEqual(NAMES[-4:], ("full_text", "thinking", "multiple_segments", "segment_index"))
+        self.assertEqual(NAMES[-5:], ("full_text", "thinking", "multiple_segments",
+                                      "segment_index", "long_video"))
         self.assertEqual((types["multiple_segments"], types["segment_index"]), ("BOOLEAN", "INT"))
 
     def test_the_slots_browse_and_the_answer_has_room(self):

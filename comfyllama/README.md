@@ -52,6 +52,8 @@ These have nothing to do with llama.cpp and work on their own.
 | **Load Image (Folder Browser)** | An image input with a file browser behind it: subfolders, thumbnails, a search box and sorting, over the folders the server allows. See [Browsing folders](#browsing-folders). |
 | **MiniMax H3 Reference Picker** | Fifteen reference slots — nine pictures, three videos, three audio — each picked with the folder browser, each with a switch, each on its own output, for wiring into the stock MiniMax H3 node. See [Picking reference material](#picking-reference-material). |
 | **Prompt Writer** | The reference picker's slots, one idea, a duration and a number of segments. An LLM writes the prompt of every segment in one go; out come `prompt_1` to `prompt_4`, the size, the length and every reference on its own output. See [Writing the prompts too](#writing-the-prompts-too). |
+| **Long Video (MiniMax H3)** | The Prompt Writer's `long_video` in, everything H3 samples out: one prompt per segment, up to 16, with every reference in each. See [Minutes-long videos](#minutes-long-videos). |
+| **Save Long Video (MiniMax H3)** | Decodes an H3 video and writes the MP4 a few seconds at a time, so that memory does not grow with its length. |
 | **Reference Video Duration (MiniMax H3)** | How long a clip from the picker is — whole seconds for the API node's `duration`, a frame count for the native node's `length`, and the exact figures. See [How long a reference clip is](#how-long-a-reference-clip-is). |
 | **Starting Image (MiniMax H3)** | The starting frame as a node of its own: passes the picker's `picture_1` on to the starting-frame chain, and is the one node to bypass for a video with no starting frame. Wire an rgthree Relay to watch it so the AddGuide nodes follow. |
 | **Scale Video (frame by frame)** | A smaller (or larger) copy of a video, decoded, scaled and encoded one frame at a time, so a long clip never has to fit in memory as ComfyUI's Get Video Components → Image Scale route needs. Follows a Trim Video in front of it (only that stretch is read), turns a clip filmed on its side upright, keeps the sound, writes H.264 + AAC. Latent's Cut screen uses it to export smaller clips. |
@@ -264,7 +266,7 @@ slot gives `duration` = `min_duration` and zeros for the rest.
 **Prompt Writer** is the reference picker with an LLM in it. Choose
 your pictures, clips and sounds, write one idea for the whole video in
 `prompt`, and set two dials: `duration`, how long the whole video should be,
-and `segments`, how many pieces it is made of (1 to 4).
+and `segments`, how many pieces it is made of (1 to 16).
 
 | Output | Wire it into |
 | --- | --- |
@@ -273,6 +275,7 @@ and `segments`, how many pieces it is made of (1 to 4).
 | `segment_seconds`, `segment_length` | How long one segment is: seconds for a workflow's "Duration per segment", frames for an H3 node's `length`. |
 | `segments` | The number of segments, for a workflow that takes one. |
 | `multiple_segments`, `segment_index` | The same, the way the long-video workflow asks: whether there are several, and which of "2", "3" and "4" that is, counted from 0. Wire them where its own switch and dropdown went, and the Prompt Writer's dial is the only one to set. |
+| `long_video` | All of it in one wire, for **Long Video (MiniMax H3)**. Needed for more than four segments. |
 | `picture_1`–`9`, `video_1`–`3` with `video_N_audio`, `audio_1`–`3` | The stock **MiniMax H3 Reference to Video** node, or any other node that takes media. |
 | `full_text`, `thinking` | A **Preview Text** node, to read what the LLM wrote. Latent shows both in a video's details without one. |
 
@@ -316,6 +319,33 @@ in the server's context together with the references. An answer that runs out is
 refused rather than cut. The prompts are kept until something the LLM sees
 changes; for new ones from the same idea change `llm_seed`, or set it to -1 for
 new ones every run.
+
+## Minutes-long videos
+
+The sampler is not what limits a long H3 take: it works on one window at a
+time, however long the whole is. Two other things do, and there is a node for
+each.
+
+**Long Video (MiniMax H3)** takes the Prompt Writer's `long_video` and H3's text
+encoder and VAEs, and hands the sampler every segment at once. Wire it like
+this:
+
+| From Long Video | Into |
+| --- | --- |
+| `positive` | The guider's conditioning |
+| `latent` | The sampler's latent |
+| `window_length`, `window_overlap` | `context_length` and `context_overlap` of ComfyUI's **MiniMax H3 Context Windows**, with `split_conds_to_windows` on, so that each segment gets its own prompt |
+
+References are encoded once, not once per segment. It needs ComfyUI 0.48 or
+newer. Sixteen segments of 15 seconds are three and a half minutes.
+
+**Save Long Video (MiniMax H3)** goes in place of VAE Decode, Create Video and
+Save Video. Those hold every frame as 32-bit floats, about 18 GB for a minute at
+one megapixel. H3's decoder works in short pieces that only touch at their edges,
+so this node decodes `seconds_at_once`, writes them to the MP4 and forgets them.
+The picture is the same as from decoding it whole. Nodes that take the frames
+of the whole video, such as RTX Video Super Resolution or frame interpolation, do
+not fit in between; use them on the finished file.
 
 ## Reading what a model file says about itself
 

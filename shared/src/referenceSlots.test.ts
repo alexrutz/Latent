@@ -124,8 +124,8 @@ describe('the prompt writer, which has the same slots', () => {
   });
 
   it('has a dial for the duration, one for the segments, and the size', () => {
-    expect(byName('duration')).toMatchObject({ control: 'float', min: 1, max: 60 });
-    expect(byName('segments')).toMatchObject({ control: 'int', min: 1, max: 4 });
+    expect(byName('duration')).toMatchObject({ control: 'float', min: 1, max: 240 });
+    expect(byName('segments')).toMatchObject({ control: 'int', min: 1, max: 16 });
     expect(byName('aspect_ratio')?.control).toBe('combo');
     expect(byName('megapixels')?.control).toBe('float');
   });
