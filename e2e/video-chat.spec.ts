@@ -36,19 +36,36 @@ test.describe('a chat about a video', () => {
     await expect(card.getByRole('button', { name: /Video 1/ })).toBeVisible();
 
     // Media alone are something to send; what the model settles is on the card.
-    await script({
-      content: 'A woman in a red coat. Is she the one in the video?',
-      toolCall: {
-        name: 'update_plan',
-        arguments: {
-          people: 'The woman from Picture 1.',
-          seconds: 20,
-          media: [{ name: 'Picture 1', use: 'her face and the red coat' }],
-        },
+    // It may ask in the same answer, and then the question comes as a dialog.
+    await script(
+      {
+        reasoning: 'A red coat. Is she the one?',
+        toolCalls: [
+          {
+            name: 'update_plan',
+            arguments: {
+              people: 'The woman from Picture 1.',
+              seconds: 20,
+              media: [{ name: 'Picture 1', use: 'her face and the red coat' }],
+            },
+          },
+          {
+            name: 'ask_user',
+            arguments: {
+              questions: [{ question: 'Where is she?', options: ['At a door', 'On a train'] }],
+              reason: 'The place decides the light.',
+            },
+          },
+        ],
       },
-    });
+      { content: 'A door, then.' },
+    );
     await page.getByRole('button', { name: 'Send' }).click();
-    await expect(page.getByText('Is she the one in the video?')).toBeVisible();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'At a door' }).click();
+    await expect(page.getByRole('button', { name: /Thinking/ })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Send' }).click();
+    await expect(page.getByText('A door, then.')).toBeVisible();
     await expect(card).toContainText('Still open: What happens, Place, Camera, Sound');
     await expect(card).toContainText('20 s');
     await page.screenshot({ path: 'test-results/90-video-chat.png' });
@@ -71,7 +88,7 @@ test.describe('a chat about a video', () => {
     await page.getByRole('button', { name: 'Write the text' }).click();
     await expect(page.getByTestId('writing-text')).toContainText(/Writing: \d+ words/);
     await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
-    const thinking = page.getByRole('button', { name: /Thinking/ });
+    const thinking = page.getByRole('button', { name: /Thinking/ }).last();
     await thinking.click();
     await expect(page.getByTestId('thinking-body')).toHaveText('The key is in her left hand.');
     const strip = page.getByTestId('video-text');

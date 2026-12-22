@@ -806,6 +806,36 @@ class Runner {
       return;
     }
 
+    const contentOf = (messageId: string | null): string =>
+      this.ctx.store.getChat(this.chatId)?.messages.find((message) => message.id === messageId)
+        ?.content ?? '';
+
+    /**
+     * Done, unless the reply asks something that was to come as a dialog.
+     *
+     * The same enforcement a conversation about a picture has at `always`. Any
+     * question counts here: working out a video is mostly answering them.
+     */
+    const askOr = async (messageId: string | null): Promise<void> => {
+      const always = this.ctx.store.getSettings().chat.tools.ask_user === 'always';
+      if (!always || !/\?["')*_\s]*$/m.test(contentOf(messageId))) return finish({});
+      again('reply');
+      const asked = await runTurn(this.ctx, this.chatId, {
+        kind: { kind: 'video', withoutPlan: true, ask: true },
+        signal: controller.signal,
+        emit: this.forward,
+      });
+      if (this.closed) return;
+      if (asked.messageId) this.emit({ type: 'message', messageId: asked.messageId });
+      if (asked.call && asked.messageId && over()) {
+        this.settleCall(asked.messageId, { decision: 'rejected', note: 'It was stopped.' });
+      }
+      if (over()) return;
+      // The reply stands as it is when no dialog comes of it.
+      if (asked.call?.tool !== 'ask_user' || asked.stopped) return finish({});
+      finish({ phase: 'awaiting', awaiting: asked.messageId });
+    };
+
     /*
      * Twice at most. A small model often answers with nothing but the update to
      * the card, and what was wanted was a reply; so it is asked for one, with
@@ -827,7 +857,9 @@ class Runner {
       }
       if (over()) return;
       if (result.error) return finish({ error: result.error });
-      if (!call || !messageId || result.stopped) return finish({});
+      if (!call || !messageId || result.stopped) {
+        return result.stopped ? finish({}) : askOr(messageId);
+      }
 
       if (call.tool === 'ask_user') return finish({ phase: 'awaiting', awaiting: messageId });
 
@@ -847,10 +879,7 @@ class Runner {
 
       if (call.tool !== 'update_plan') return finish({});
       this.settleCall(messageId, { decision: 'accepted', note: onTheCard(call) });
-      const said = this.ctx.store
-        .getChat(this.chatId)
-        ?.messages.find((message) => message.id === messageId)?.content;
-      if (said?.trim()) return finish({});
+      if (contentOf(messageId).trim()) return askOr(messageId);
       again('reply');
     }
     finish({});

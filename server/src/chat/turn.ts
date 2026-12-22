@@ -41,7 +41,7 @@ export type TurnKind =
   /** The turn after a render: what came out, against what was asked for. */
   | { kind: 'afterRender' }
   /** A reply in a conversation about a video; see `chat/video.ts`. */
-  | { kind: 'video'; withoutPlan: boolean };
+  | { kind: 'video'; withoutPlan: boolean; ask?: boolean };
 
 export interface TurnResult {
   /** The message that was stored, or nothing when the turn produced nothing. */
@@ -141,7 +141,10 @@ export async function runTurn(
   try {
     const carried =
       options.kind.kind === 'video'
-        ? { video: await videoTurn(ctx, client, chatId, options.kind.withoutPlan) }
+        ? {
+            video: await videoTurn(ctx, client, chatId, options.kind.withoutPlan),
+            ...(options.kind.ask ? { force: 'ask_user' as const } : {}),
+          }
         : await carriage(ctx, history, options.kind);
 
     for await (const event of streamWithFallback(client, history, {
@@ -199,7 +202,10 @@ export async function runTurn(
 
     if (thinking !== '') message.thinking = thinking;
     // An empty reply with no tool call is nothing worth keeping in the history.
-    const worthKeeping = message.content.trim() !== '' || Boolean(message.toolCall);
+    const worthKeeping =
+      Boolean(message.toolCall) ||
+      // Asked for a dialog, words are only the reply all over again.
+      (message.content.trim() !== '' && !(options.kind.kind === 'video' && options.kind.ask));
     if (worthKeeping) ctx.store.insertChatMessage(chatId, message);
     if (options.kind.kind === 'video' && worthKeeping) mediaSeen(ctx, chatId);
 

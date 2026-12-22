@@ -36,6 +36,14 @@ async function ask<T>(path: string, method = 'GET', body?: unknown): Promise<T> 
   return answer;
 }
 
+/** How readily the model asks with a dialog; `always` is what a new install has. */
+async function asking(level: string): Promise<void> {
+  const { chat } = await ask<{ chat: { tools: object } }>('/api/settings');
+  await ask('/api/settings', 'PATCH', {
+    chat: { ...chat, tools: { ...chat.tools, ask_user: level } },
+  });
+}
+
 /** A conversation about a video, and what can be done with it. */
 async function start() {
   const { id } = await ask<{ id: string }>('/api/chat/conversations', 'POST', { kind: 'video' });
@@ -101,6 +109,8 @@ beforeAll(async () => {
     })
   ).id;
   await ask(`/api/connections/${modelId}/activate`, 'POST', {});
+  // A question in words stays one, except where a test is about the dialog.
+  await asking('eager');
   workflowId = (
     await ask<WorkflowDetail>('/api/workflows', 'POST', {
       name: 'Long video',
@@ -182,6 +192,48 @@ describe('working out a video', () => {
     expect(messages.at(-1)!.content).toBe('A kitchen, then. Who is in it?');
     expect(asked().tools?.map((tool) => tool.function.name)).toEqual(['write_text', 'ask_user']);
     expect(words(asked().messages.at(-1)!.content)).toContain('- Place: A kitchen at night.');
+  });
+
+  it('brings up the dialog after the first idea', async () => {
+    const chat = await start();
+    const question = { question: 'Who is in it?', options: ['An old man', 'Two sisters'] };
+    const ask_user = { name: 'ask_user', arguments: { questions: [question], reason: '' } };
+
+    // The card and the question in one answer, as Muse gives it when it may.
+    llama.script({
+      reasoning: 'They want a kitchen. I should ask who is in it.',
+      toolCalls: [{ name: 'update_plan', arguments: { place: 'A kitchen.' } }, ask_user],
+    });
+    const { run, messages, video } = await chat.say('something in a kitchen');
+    expect(asked()).toMatchObject({ parallel_tool_calls: true, reasoning_format: 'auto' });
+    expect(video.plan.place).toBe('A kitchen.');
+    expect(run).toMatchObject({ phase: 'awaiting', awaiting: messages.at(-1)!.id });
+    expect(messages.at(-1)).toMatchObject({
+      content: '',
+      thinking: 'They want a kitchen. I should ask who is in it.',
+      toolCall: { tool: 'ask_user', questions: [question] },
+    });
+
+    // Asked in words instead, it is asked for the dialog; one refusal is enough.
+    await asking('always');
+    try {
+      llama.script(
+        {
+          content: 'A kitchen, good. Who is in it?',
+          toolCall: { name: 'update_plan', arguments: { sound: 'Rain.' } },
+        },
+        { toolCall: ask_user },
+      );
+      expect((await chat.say('and it rains')).run.phase).toBe('awaiting');
+      expect(asked()).toMatchObject({ tool_choice: { function: { name: 'ask_user' } } });
+
+      llama.script({ content: 'And the camera?' }, { content: 'What about the camera?' });
+      const last = await chat.say('go on');
+      expect(last.run.phase).toBe('idle');
+      expect(last.messages.at(-1)!.content).toBe('And the camera?');
+    } finally {
+      await asking('eager');
+    }
   });
 
   it('tells the model which lines were written by hand', async () => {

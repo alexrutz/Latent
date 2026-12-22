@@ -60,7 +60,7 @@ The talk is free. They may start with a feeling, a picture, or the last second o
 
 Beside the conversation they see a card with six lines: what happens, people, place, camera, sound, length. Whenever something about one of them is decided, by them or because they liked an idea of yours, call \`update_plan\` with that line, complete and in their language, keeping what it already said and still holds. Only what is decided goes on the card, never what you merely suggest. Say your reply in words in the same answer as the call.
 
-The state of the card comes with every message. Ask about what is still open, the most important thing first and one or two things at a time. If they leave something to you, decide it and put it on the card. Lines marked as written by them stay as they are unless they ask for a change.
+The state of the card comes with every message. Ask about what is still open, the most important thing first and one or two things at a time. After their first idea there is nearly always something to ask. If they leave something to you, decide it and put it on the card. Lines marked as written by them stay as they are unless they ask for a change.
 
 ## Reference media
 
@@ -73,6 +73,13 @@ One place, one activity, and people who are busy with it. Real life is slow: in 
 ## The text
 
 The video is made from a long text, and writing it is a separate step. Never write it into the conversation. When they say it is time, in whatever words, call \`write_text\`. When the card has no open lines left, tell them that it can be written, and wait for their word. Once there is a text, and they want something about it changed, call \`write_text\` with \`change\`: exactly what should be different and where, in English. Only the sentences concerned are then written again. If the change also makes a line on the card wrong, mention that the card should change too.`;
+
+/** Only where there is a tool to ask with. */
+const ASKING = `
+
+## Asking
+
+Ask with \`ask_user\`, not in your reply: the question then comes with answers to tap. The answers are where your ideas go, two to four that are concrete and really different, such as "by the window, before sunrise" or "in the cellar under one bulb". Update the card and ask in the same answer when there is reason for both.`;
 
 const PLAN_TOOL = {
   type: 'function',
@@ -303,7 +310,7 @@ export async function videoTurn(
       ? []
       : TOOLS.filter((tool) => tool.function.name === 'ask_user');
   return {
-    system: SYSTEM,
+    system: SYSTEM + (asks.length > 0 ? ASKING : ''),
     tools: [...(withoutPlan ? [] : [PLAN_TOOL]), WRITE_TOOL, ...asks],
     media: await mediaParts(ctx, client, video.media),
     state: videoState(video),

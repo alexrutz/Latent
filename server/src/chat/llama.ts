@@ -1343,14 +1343,8 @@ export class LlamaClient {
               : 'auto',
           }
         : {}),
-      /*
-       * `none` keeps the reasoning in its own field instead of inline in the
-       * answer. Builds that do not know the option ignore it, and the inline
-       * `<think>` path below covers those.
-       */
-      ...(this.settings.thinking
-        ? { reasoning_format: 'none' }
-        : { reasoning_format: 'none', chat_template_kwargs: { enable_thinking: false } }),
+      ...(video ? { parallel_tool_calls: true } : {}),
+      ...reasoning(this.settings.thinking),
     };
 
     let response: Response;
@@ -1410,10 +1404,7 @@ export class LlamaClient {
       ...samplingOverrides(this.settings.sampling),
       ...(options.maxTokens ? { max_tokens: options.maxTokens } : {}),
       stream: true,
-      // The reasoning, when there is any, is kept out of the answer.
-      ...(this.settings.thinking
-        ? { reasoning_format: 'none' }
-        : { reasoning_format: 'none', chat_template_kwargs: { enable_thinking: false } }),
+      ...reasoning(this.settings.thinking),
     };
 
     let response: Response;
@@ -1454,6 +1445,22 @@ export class LlamaClient {
     }
     return { answer, thinking };
   }
+}
+
+/**
+ * Have the server keep the reasoning apart from the answer.
+ *
+ * It is the one that knows how: each model marks it in a way of its own, and
+ * some, such as Muse, with nothing that is left in the text. Asked for `none`,
+ * llama-server puts such reasoning in front of the answer with no sign of where
+ * it ends. Whatever comes inline all the same, from a build or a template it
+ * does not know, is read out of the text by `inlineReasoning`.
+ */
+function reasoning(thinking: boolean) {
+  return {
+    reasoning_format: 'auto',
+    ...(thinking ? {} : { chat_template_kwargs: { enable_thinking: false } }),
+  };
 }
 
 /** Accumulates one tool call across the deltas it arrives in. */
