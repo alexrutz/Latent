@@ -879,11 +879,11 @@ export const objectInfoFixture: ObjectInfo = {
     },
   },
   /**
-   * comfyllama's Reference Picker + Prompt Writer. Generated from the node's own
+   * comfyllama's Prompt Writer. Generated from the node's own
    * INPUT_TYPES (tooltips left out), so the slots and settings are the real ones.
    */
   ReferencePromptWriter: {
-    display_name: 'Reference Picker + Prompt Writer',
+    display_name: 'Prompt Writer',
     output: [
       'STRING',
       'STRING',

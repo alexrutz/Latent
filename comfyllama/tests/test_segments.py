@@ -89,6 +89,34 @@ class TestTiming(unittest.TestCase):
         self.assertEqual(take_frames(2, 56, 345), 56 + 17)
         self.assertLess(plan_timing(20, 2, 345).window, 480)
 
+    def test_the_timetable_says_where_each_segment_lies(self):
+        self.assertEqual(plan_timing(40, 3).timetable().split("\n"), [
+            "The whole video is 39.9 seconds long, in 3 segments of 14.4 seconds each:",
+            "Segment 1: 0.0 to 14.4 seconds of the video",
+            "Segment 2: 12.8 to 27.1 seconds of the video",
+            "Segment 3: 25.5 to 39.9 seconds of the video",
+            "The last 1.6 seconds of each segment are also the first 1.6 seconds of "
+            "the next. Describe the same action there in both prompts.",
+            "Inside a prompt, times run from 00:00.000 to 00:14.375. Plan only as much "
+            "action and speech as fits.",
+        ])
+
+    def test_the_last_segment_ends_with_the_video(self):
+        for overlap in (0, 22, 39, 345):
+            for segments in (2, 3, 4):
+                timing = plan_timing(33, segments, overlap)
+                last = timing.timetable().split("\n")[segments]
+                self.assertTrue(last.endswith(f"to {timing.seconds:.1f} seconds of the video"),
+                                (last, timing))
+
+    def test_segments_that_share_nothing_say_so(self):
+        timetable = plan_timing(40, 3, 0).timetable()
+        self.assertNotIn("also the first", timetable)
+        self.assertIn("starts exactly where the one before it ended", timetable)
+
+    def test_a_long_single_video_is_timed_past_the_minute(self):
+        self.assertIn("to 01:15.", plan_timing(75, 1).timetable())
+
     def test_forty_seconds_in_three(self):
         timing = plan_timing(40, 3)
         self.assertEqual((timing.count, timing.window), (3, 345))
@@ -103,8 +131,9 @@ class TestTiming(unittest.TestCase):
 
 class TestTheShape(unittest.TestCase):
     def test_it_is_registered_with_every_media_output(self):
-        from comfyllama.nodes import NODE_CLASS_MAPPINGS
+        from comfyllama.nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS
 
+        self.assertEqual(NODE_DISPLAY_NAME_MAPPINGS["ReferencePromptWriter"], "Prompt Writer")
         self.assertIs(NODE_CLASS_MAPPINGS["ReferencePromptWriter"], ReferencePromptWriter)
         self.assertEqual(len(NAMES), len(ReferencePromptWriter.RETURN_TYPES))
         self.assertEqual(NAMES[:9], ("prompt_1", "prompt_2", "prompt_3", "prompt_4", "width",
@@ -166,7 +195,8 @@ class TestWriting(WriterTestCase):
         self.assertEqual((out["segments"], out["segment_length"]), (1, 192))
         self.assertEqual(chat.call_args.args[1], "Write it.")
         self.assertIn("a fox", chat.call_args.args[2])
-        self.assertIn("8.0 seconds", chat.call_args.args[2])
+        self.assertIn("The video is 8.0 seconds long.", chat.call_args.args[2])
+        self.assertNotIn("Segment", chat.call_args.args[2])
 
     def test_several_segments_are_one_question_with_the_dividers_in_it(self):
         out, chat = self.run_node(self.TWO, duration=20, segments=2)
@@ -177,7 +207,8 @@ class TestWriting(WriterTestCase):
         system, question = chat.call_args.args[1:3]
         self.assertIn(f"{divider(1)}\n{divider(2)}\n", system)
         self.assertNotIn(divider(3), system)
-        self.assertIn("2 segments of 10.8 seconds", question)
+        self.assertTrue(question.startswith("a fox\n\nThe whole video is 20.0 seconds long"))
+        self.assertIn("in 2 segments of 10.8 seconds each", question)
 
     def test_the_overlap_changes_the_timing_and_what_the_llm_is_told(self):
         out, chat = self.run_node(self.TWO, duration=20, segments=2, overlap=0)

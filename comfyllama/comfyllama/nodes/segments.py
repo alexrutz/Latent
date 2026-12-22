@@ -57,7 +57,7 @@ Refer only to references you were shown, by exactly the labels they were given. 
 """
 
 SEGMENT_RULES = """\
-This video is one continuous take made of {count} segments that play one after another. Each segment is generated on its own, by a model that sees the references and that segment's prompt and nothing else. So write {count} complete prompts, each with all of its sections. Describe the same people, things and places in the same words every time, then only what happens in that segment, starting from exactly where the one before it ended. Never mention the other segments. Shots and times start again at [Shot 1] and 00:00 in every segment.
+This video is one continuous take made of {count} segments that play one after another. Each segment is generated on its own, by a model that sees the references and that segment's prompt and nothing else. So write {count} complete prompts, each with all of its sections. Describe the same people, things and places in the same words every time, then only what happens in that segment, carrying on from the one before it. The timetable you are given says where in the video each segment lies: use it to pace the whole story. Never mention the other segments. Shots and times start again at [Shot 1] and 00:00 in every segment.
 
 Put a line on its own before each prompt, exactly like this:
 {dividers}
@@ -106,21 +106,32 @@ def split_segments(text: str, count: int) -> List[str]:
 DEFAULT_OVERLAP = 39
 
 
+def shared_frames(count: int, window: int, overlap: int = DEFAULT_OVERLAP) -> int:
+    """How many frames each segment really shares with the next.
+
+    A segment too short for the overlap shares less, always leaving 17 frames
+    of its own, and at 39 the one exception the long-video workflow makes is
+    made here too, so that the sums agree with it. An overlap of 0 is segments
+    simply joined.
+    """
+    if count <= 1:
+        return 0
+    if overlap == DEFAULT_OVERLAP and window == 56 and count == 4:
+        return 22
+    return max(0, min(int(overlap), window - 17))
+
+
 def take_frames(count: int, window: int, overlap: int = DEFAULT_OVERLAP) -> int:
     """How many frames `count` segments of `window` frames come out as.
 
-    Frames two segments share are counted once. A segment too short for the
-    overlap shares less, always leaving 17 frames of its own, and at 39 the
-    one exception the long-video workflow makes is made here too, so that the
-    sums agree with it. An overlap of 0 is segments simply joined.
+    Frames two segments share are counted once.
     """
-    if count <= 1:
-        return window
-    extra = count - 1
-    shared = max(0, min(int(overlap), window - 17))
-    if overlap == DEFAULT_OVERLAP and window == 56 and extra == 3:
-        shared = 22
-    return window + extra * (window - shared)
+    return window + (count - 1) * (window - shared_frames(count, window, overlap))
+
+
+def _clock(seconds: float) -> str:
+    """A time the way H3 prompts write them: 00:14.375."""
+    return f"{int(seconds) // 60:02d}:{seconds % 60:06.3f}"
 
 
 class Timing(NamedTuple):
@@ -140,6 +151,31 @@ class Timing(NamedTuple):
     @property
     def too_long(self) -> bool:
         return self.window > LONGEST_SEGMENT
+
+    def timetable(self) -> str:
+        """What the LLM is told about time: where each segment lies in the video."""
+        fits = (f"Inside a prompt, times run from {_clock(0)} to "
+                f"{_clock(self.segment_seconds)}. Plan only as much action and "
+                "speech as fits.")
+        if self.count == 1:
+            return f"The video is {self.seconds:.1f} seconds long. {fits}"
+        shared = shared_frames(self.count, self.window, self.overlap)
+        step = (self.window - shared) / TARGET_FPS
+        lines = [f"The whole video is {self.seconds:.1f} seconds long, in {self.count} "
+                 f"segments of {self.segment_seconds:.1f} seconds each:"]
+        for index in range(self.count):
+            start = index * step
+            lines.append(f"Segment {index + 1}: {start:.1f} to "
+                         f"{start + self.segment_seconds:.1f} seconds of the video")
+        if shared:
+            lines.append(
+                f"The last {shared / TARGET_FPS:.1f} seconds of each segment are also "
+                f"the first {shared / TARGET_FPS:.1f} seconds of the next. Describe the "
+                "same action there in both prompts.")
+        else:
+            lines.append("Each segment starts exactly where the one before it ended.")
+        lines.append(fits)
+        return "\n".join(lines)
 
     def describe(self) -> str:
         text = (f"{self.seconds:.1f} s" if self.count == 1 else
@@ -436,17 +472,11 @@ class ReferencePromptWriter:
 
         count = timing.count
         system = str(kwargs.get("system", DEFAULT_SYSTEM) or "")
-        question = f"{(prompt or '').strip()}\n\n"
-        if count == 1:
-            question += f"The video is {timing.seconds:.1f} seconds long."
-        else:
+        question = f"{(prompt or '').strip()}\n\n{timing.timetable()}"
+        if count > 1:
             system += "\n\n" + SEGMENT_RULES.format(
                 count=count,
                 dividers="\n".join(divider(index) for index in range(1, count + 1)))
-            question += (f"Write the prompts for {count} segments of "
-                         f"{timing.segment_seconds:.1f} seconds each, and give each "
-                         "about that much action. The whole video is "
-                         f"{timing.seconds:.1f} seconds long.")
         system, question = system.strip(), question.strip()
 
         server = kwargs.get("server")

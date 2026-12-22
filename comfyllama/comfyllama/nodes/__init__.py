@@ -80,7 +80,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "MiniMaxH3VideoDuration": "Reference Video Duration (MiniMax H3)",
     "MiniMaxH3StartingImage": "Starting Image (MiniMax H3)",
     "ComfyllamaScaleVideo": "Scale Video (frame by frame)",
-    "ReferencePromptWriter": "Reference Picker + Prompt Writer",
+    "ReferencePromptWriter": "Prompt Writer",
 }
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"]

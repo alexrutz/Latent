@@ -51,7 +51,7 @@ These have nothing to do with llama.cpp and work on their own.
 | **Empty Latent (Aspect Ratio + Megapixels)** | An empty latent sized by picking a ratio and a megapixel budget instead of typing width and height, or by borrowing either from a connected picture. Handles SD1.5/SDXL, SD3/Flux and Krea 2 latents. |
 | **Load Image (Folder Browser)** | An image input with a file browser behind it: subfolders, thumbnails, a search box and sorting, over the folders the server allows. See [Browsing folders](#browsing-folders). |
 | **MiniMax H3 Reference Picker** | Fifteen reference slots — nine pictures, three videos, three audio — each picked with the folder browser, each with a switch, each on its own output, for wiring into the stock MiniMax H3 node. See [Picking reference material](#picking-reference-material). |
-| **Reference Picker + Prompt Writer** | The picker's slots, one idea, a duration and a number of segments. An LLM writes the prompt of every segment in one go; out come `prompt_1` to `prompt_4`, the size, the length and every reference on its own output. See [Writing the prompts too](#writing-the-prompts-too). |
+| **Prompt Writer** | The reference picker's slots, one idea, a duration and a number of segments. An LLM writes the prompt of every segment in one go; out come `prompt_1` to `prompt_4`, the size, the length and every reference on its own output. See [Writing the prompts too](#writing-the-prompts-too). |
 | **Reference Video Duration (MiniMax H3)** | How long a clip from the picker is — whole seconds for the API node's `duration`, a frame count for the native node's `length`, and the exact figures. See [How long a reference clip is](#how-long-a-reference-clip-is). |
 | **Starting Image (MiniMax H3)** | The starting frame as a node of its own: passes the picker's `picture_1` on to the starting-frame chain, and is the one node to bypass for a video with no starting frame. Wire an rgthree Relay to watch it so the AddGuide nodes follow. |
 | **Scale Video (frame by frame)** | A smaller (or larger) copy of a video, decoded, scaled and encoded one frame at a time, so a long clip never has to fit in memory as ComfyUI's Get Video Components → Image Scale route needs. Follows a Trim Video in front of it (only that stretch is read), turns a clip filmed on its side upright, keeps the sound, writes H.264 + AAC. Latent's Cut screen uses it to export smaller clips. |
@@ -261,7 +261,7 @@ slot gives `duration` = `min_duration` and zeros for the rest.
 
 ## Writing the prompts too
 
-**Reference Picker + Prompt Writer** is the picker with an LLM in it. Choose
+**Prompt Writer** is the reference picker with an LLM in it. Choose
 your pictures, clips and sounds, write one idea for the whole video in
 `prompt`, and set two dials: `duration`, how long the whole video should be,
 and `segments`, how many pieces it is made of (1 to 4).
@@ -286,7 +286,11 @@ segment 1", and would not say so.
 39 by default, about 1.6 seconds, as in the long-video workflow, and the node
 counts that in: 40 seconds in three segments is 14.4 seconds each. Set it to 0
 for a workflow that joins its segments end to end. It only changes the sums;
-the blending itself is done by the workflow. H3 only makes certain lengths, so the video
+the blending itself is done by the workflow.
+
+The LLM gets it as a timetable after your idea: how long the whole video is,
+from when to when each segment runs, and which stretch two neighbours share, so
+that both prompts describe the same thing there. H3 only makes certain lengths, so the video
 lands within a second or so of the duration. The result is shown on the node,
 with a warning when a segment comes out longer than the 15 seconds H3 is made
 for.
