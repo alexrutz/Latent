@@ -741,6 +741,68 @@ export function createMockComfy(options: MockComfyOptions = {}): MockComfy {
     });
 
     /*
+     * What the chat asks about a reference. A file of a name the tree does not
+     * hold is one that was uploaded, unless it says that it is missing.
+     */
+    route('GET', '/comfyllama/chat/look', async (request, reply) => {
+      const { reference = '', frames, sound } = request.query as Record<string, string>;
+      if (/missing/.test(reference)) {
+        return reply.code(404).send({ error: `'${reference}' is not a file.` });
+      }
+      const kind = /\.(webm|mp4|mov)$/i.test(reference)
+        ? 'video'
+        : /\.(wav|mp3|flac)$/i.test(reference)
+          ? 'audio'
+          : 'image';
+      const picture = `data:image/png;base64,${renderPlaceholder(8, 8, reference).toString('base64')}`;
+      const hasSound = kind === 'audio' || (kind === 'video' && !/silent/.test(reference));
+      return {
+        kind,
+        seconds: kind === 'image' ? null : 6.5,
+        hasSound,
+        pictures:
+          kind === 'audio'
+            ? []
+            : Array.from({ length: kind === 'video' ? Number(frames ?? 6) : 1 }, () => picture),
+        ...(sound === '1' && hasSound ? { sound: 'UklGRg==' } : {}),
+      };
+    });
+
+    /** The Prompt Writer's instructions, and which segments a text lacks. */
+    route('POST', '/comfyllama/chat/writer', async (request) => {
+      const body = request.body as {
+        duration: number;
+        segments: number;
+        system?: string;
+        text?: string;
+        references?: { label: string; soundLabel?: string }[];
+      };
+      const has = (what: string) => new RegExp(`=== ${what} ===`).test(body.text ?? '');
+      const wanted =
+        body.segments > 1
+          ? ['SHARED', ...Array.from({ length: body.segments }, (_, at) => `SEGMENT ${at + 1}`)]
+          : [];
+      const labels = (body.references ?? []).flatMap((one) =>
+        [one.label, one.soundLabel].filter(Boolean),
+      );
+      return {
+        system: `${body.system || 'Write the prompt.'}\n${wanted.map((one) => `=== ${one} ===`).join('\n')}`,
+        facts: `The video is ${body.duration} seconds long.\nThe references are: ${labels.join(', ')}.`,
+        segments: body.segments,
+        seconds: body.duration,
+        about:
+          body.segments > 1
+            ? `${body.segments} segments, ${body.duration} s in all`
+            : `${body.duration} s`,
+        missing: body.text
+          ? wanted
+              .filter((one) => !has(one))
+              .map((one) => (one === 'SHARED' ? 'the shared part' : one.toLowerCase()))
+          : [],
+      };
+    });
+
+    /*
      * The model library, as comfyllama would report it.
      *
      * One LoRA with a header worth reading and one without, because the

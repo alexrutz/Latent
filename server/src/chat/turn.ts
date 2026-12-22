@@ -13,6 +13,7 @@ import { toConfig } from '../routes/connections.js';
 import { resolveProposedBlocks } from './blocks.js';
 import { loadConversationPictures, loadReviewImage } from './reviewImage.js';
 import { LlamaClient, LlamaError, looksLikeAQuestionWithOptions } from './llama.js';
+import { applyPlan, mediaSeen, videoTurn, withoutMedia } from './video.js';
 
 /**
  * One turn: what it is for, what it carries, and what it leaves behind.
@@ -38,7 +39,9 @@ export type TurnKind =
   /** A wandering round, built from notes drawn before the turn was asked for. */
   | { kind: 'wander'; instruction: string; notes: string[]; noteIds: string[] }
   /** The turn after a render: what came out, against what was asked for. */
-  | { kind: 'afterRender' };
+  | { kind: 'afterRender' }
+  /** A reply in a conversation about a video; see `chat/video.ts`. */
+  | { kind: 'video'; withoutPlan: boolean };
 
 export interface TurnResult {
   /** The message that was stored, or nothing when the turn produced nothing. */
@@ -136,7 +139,10 @@ export async function runTurn(
   const history = options.kind.kind === 'wander' ? [] : chat.messages;
 
   try {
-    const carried = await carriage(ctx, history, options.kind);
+    const carried =
+      options.kind.kind === 'video'
+        ? { video: await videoTurn(ctx, client, chatId, options.kind.withoutPlan) }
+        : await carriage(ctx, history, options.kind);
 
     for await (const event of streamWithFallback(client, history, {
       signal: options.signal,
@@ -145,6 +151,18 @@ export async function runTurn(
       if (event.type === 'content') message.content += event.text;
       if (event.type === 'thinking') thinking += event.text;
       if (event.type === 'tool') {
+        if (event.call.tool === 'update_plan') {
+          /*
+           * Carried out here, as it arrives. A model often updates the card and
+           * asks for the text, or asks a question, in one answer; a message
+           * holds one call, and the one that something waits for is kept.
+           */
+          event.call = applyPlan(ctx, chatId, event.call);
+          const before = message.toolCall;
+          if (before && before.tool !== 'update_plan') continue;
+          // A call for each line is still one update.
+          if (before) event.call = { ...before, ...event.call };
+        }
         /*
          * Where a call came from is ours to record, not the model's to claim.
          *
@@ -179,6 +197,7 @@ export async function runTurn(
     // An empty reply with no tool call is nothing worth keeping in the history.
     const worthKeeping = message.content.trim() !== '' || Boolean(message.toolCall);
     if (worthKeeping) ctx.store.insertChatMessage(chatId, message);
+    if (options.kind.kind === 'video' && worthKeeping) mediaSeen(ctx, chatId);
 
     /*
      * The one place a pace setting is enforced rather than requested.
@@ -263,7 +282,7 @@ type Carriage = Omit<NonNullable<Parameters<LlamaClient['stream']>[1]>, 'signal'
 async function carriage(
   ctx: AppContext,
   messages: ChatMessage[],
-  kind: TurnKind,
+  kind: Exclude<TurnKind, { kind: 'video' }>,
 ): Promise<Carriage> {
   if (kind.kind === 'forced') {
     return { force: kind.tool, ...(kind.instruction ? { instruction: kind.instruction } : {}) };
@@ -301,7 +320,9 @@ async function carriage(
    */
   const last = messages[messages.length - 1];
   const answeredReviewQuestion =
-    last?.role === 'tool' && last.toolCall?.tool === 'ask_user' && last.toolCall.fromReview === true;
+    last?.role === 'tool' &&
+    last.toolCall?.tool === 'ask_user' &&
+    last.toolCall.fromReview === true;
   const reviewed = answeredReviewQuestion ? lastRender(messages) : last;
 
   /*
@@ -365,12 +386,7 @@ async function carriage(
  * to go, and a proposal that matches nothing says so instead of being accepted
  * and quietly doing nothing.
  */
-function stamp(
-  ctx: AppContext,
-  call: ChatToolCall,
-  kind: TurnKind,
-  review: boolean,
-): ChatToolCall {
+function stamp(ctx: AppContext, call: ChatToolCall, kind: TurnKind, review: boolean): ChatToolCall {
   if (review && call.tool === 'ask_user') return { ...call, fromReview: true };
   if (kind.kind === 'wander' && call.tool === 'build_prompt') {
     return { ...call, fromWander: true, wanderNoteIds: kind.noteIds };
@@ -407,7 +423,10 @@ async function* streamWithFallback(
   messages: ChatMessage[],
   options: Parameters<LlamaClient['stream']>[1],
 ): AsyncGenerator<ChatStreamEvent> {
-  const carriesPictures = Boolean(options?.review) || (options?.pictures?.size ?? 0) > 0;
+  const carriesPictures =
+    Boolean(options?.review) ||
+    (options?.pictures?.size ?? 0) > 0 ||
+    (options?.video?.media.length ?? 0) > 0;
   if (!carriesPictures) {
     yield* client.stream(messages, options);
     return;
@@ -424,7 +443,11 @@ async function* streamWithFallback(
     // Every picture goes, not just the one being judged: a server that refuses
     // an image refuses all of them, wherever in the conversation they sit.
     const { review: _review, pictures: _pictures, ...rest } = options ?? {};
-    yield* client.stream(messages, { ...rest, ...(options?.review ? { withoutTools: true } : {}) });
+    yield* client.stream(messages, {
+      ...rest,
+      ...(options?.review ? { withoutTools: true } : {}),
+      ...(rest.video ? { video: { ...rest.video, media: withoutMedia(rest.video.media) } } : {}),
+    });
   }
 }
 

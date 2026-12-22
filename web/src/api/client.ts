@@ -59,7 +59,10 @@ import type {
   ChatConversation,
   ChatAttachment,
   ChatConversationDetail,
+  ChatKind,
   ChatRun,
+  PlanLine,
+  VideoChat,
   EndlessState,
   ProposedBlock,
   CutRequest,
@@ -898,7 +901,62 @@ export const api = {
 
   chats: () => request<ChatConversation[]>('/api/chat/conversations'),
 
-  createChat: () => request<ChatConversation>('/api/chat/conversations', { method: 'POST' }),
+  createChat: (kind: ChatKind = 'picture') =>
+    request<ChatConversation>('/api/chat/conversations', {
+      method: 'POST',
+      body: JSON.stringify({ kind }),
+    }),
+
+  /** What a conversation is for. Only while nothing has been said in it. */
+  setChatKind: (id: string, kind: ChatKind) =>
+    request<{ ok: true }>(`/api/chat/conversations/${id}/kind`, {
+      method: 'POST',
+      body: JSON.stringify({ kind }),
+    }),
+
+  /* A conversation about a video: its media, its card and its text. */
+
+  videoWorkflows: () => request<{ id: string; name: string }[]>('/api/chat/video/workflows'),
+
+  addMedia: (id: string, value: string) =>
+    request<VideoChat>(`/api/chat/conversations/${id}/media`, {
+      method: 'POST',
+      body: JSON.stringify({ value }),
+    }),
+
+  setMediaUse: (id: string, mediaId: string, use: string) =>
+    request<VideoChat>(`/api/chat/conversations/${id}/media/${mediaId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ use }),
+    }),
+
+  removeMedia: (id: string, mediaId: string) =>
+    request<VideoChat>(`/api/chat/conversations/${id}/media/${mediaId}`, { method: 'DELETE' }),
+
+  setPlan: (
+    id: string,
+    body: Partial<Record<PlanLine, string>> & {
+      seconds?: number | null;
+      segments?: number | null;
+      workflowId?: string;
+    },
+  ) =>
+    request<VideoChat>(`/api/chat/conversations/${id}/plan`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+
+  setVideoText: (id: string, text: string) =>
+    request<VideoChat>(`/api/chat/conversations/${id}/text`, {
+      method: 'PUT',
+      body: JSON.stringify({ text }),
+    }),
+
+  generateVideo: (id: string) =>
+    request<{ generationId: string }>(`/api/chat/conversations/${id}/generate`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
 
   /** The transcript, and what the conversation is currently doing. */
   chat: (id: string) =>
@@ -921,7 +979,7 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  askForPrompt: (id: string, body: { fresh?: boolean; instant?: boolean } = {}) =>
+  askForPrompt: (id: string, body: { fresh?: boolean; instant?: boolean; change?: string } = {}) =>
     request<{ ok: true }>(`/api/chat/conversations/${id}/prompt`, {
       method: 'POST',
       body: JSON.stringify(body),

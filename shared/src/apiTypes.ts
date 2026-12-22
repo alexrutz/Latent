@@ -7,6 +7,7 @@ import type { StudyRating } from './studyStats.js';
 import type { MediaKind } from './media.js';
 import type { EditOrigin } from './editOrigin.js';
 import type { FieldArrangement } from './fieldArrangement.js';
+import type { ChatKind, PlanLine, VideoChat } from './videoChat.js';
 
 /* ------------------------------------------------------------------ */
 /* Workflows                                                           */
@@ -2135,12 +2136,16 @@ export interface ChatMessage {
 export interface ChatConversation {
   id: string;
   title: string;
+  /** What it is for. A video has media, a card and a text beside the transcript. */
+  kind: ChatKind;
   createdAt: number;
   updatedAt: number;
 }
 
 export interface ChatConversationDetail extends ChatConversation {
   messages: ChatMessage[];
+  /** Only for a conversation about a video. */
+  video?: VideoChat;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2243,8 +2248,28 @@ export type TasteInfluence =
  */
 export type ChatToolName = 'prompt_blocks' | 'build_prompt' | 'ask_user';
 
-/** Every tool a call can name, including the one that is not pace-governed. */
-export type ChatCallName = ChatToolName | 'revise_prompt';
+/** Every tool a call can name, including those that are not pace-governed. */
+export type ChatCallName = ChatToolName | 'revise_prompt' | 'update_plan' | 'write_text';
+
+/**
+ * What has been decided about a video, put on its card. Only for a video.
+ *
+ * Carried out as it arrives, with no dialog: the card is on screen, and any
+ * line of it can be changed by tapping it.
+ */
+export interface UpdatePlanCall extends Partial<Record<PlanLine, string>> {
+  tool: 'update_plan';
+  /** How long the video is to be. */
+  seconds?: number;
+  /** What a reference is for, by the name it has in the conversation. */
+  media?: { name: string; use: string }[];
+}
+
+/** Write the video's text from the card, or change what `change` says of it. */
+export interface WriteTextCall {
+  tool: 'write_text';
+  change?: string;
+}
 
 /** A block the model proposes adding, changing or removing. */
 export interface ProposedBlock {
@@ -2374,7 +2399,14 @@ export interface RevisePromptCall {
   score?: number;
 }
 
-export type ChatToolCall = (PromptBlocksCall | BuildPromptCall | AskUserCall | RevisePromptCall) & {
+export type ChatToolCall = (
+  | PromptBlocksCall
+  | BuildPromptCall
+  | AskUserCall
+  | RevisePromptCall
+  | UpdatePlanCall
+  | WriteTextCall
+) & {
   /** The id llama.cpp gave it, needed to answer the model. */
   callId: string;
 };

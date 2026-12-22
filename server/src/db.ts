@@ -52,8 +52,16 @@ import type {
   WorkflowPreset,
   WorkflowSummary,
 } from '@latent/shared';
-import type { ApiWorkflow, RandomPromptConfig, Script, ScriptSummary } from '@latent/shared';
+import type {
+  ApiWorkflow,
+  ChatKind,
+  RandomPromptConfig,
+  Script,
+  ScriptSummary,
+  VideoChat,
+} from '@latent/shared';
 import {
+  emptyVideoChat,
   API_KEY_PREFIX,
   isApiScope,
   type ApiKeyInfo,
@@ -697,6 +705,8 @@ interface ChatRunRow {
 interface ChatRow {
   id: string;
   title: string;
+  kind: string;
+  video_json: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -770,9 +780,17 @@ function toChat(row: ChatRow): ChatConversation {
   return {
     id: row.id,
     title: row.title,
+    kind: row.kind === 'video' ? 'video' : 'picture',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+/** What a video conversation holds, with anything a stored one lacks filled in. */
+function toVideoChat(json: string | null): VideoChat {
+  const stored = parseJson<Partial<VideoChat>>(json ?? '', {});
+  const empty = emptyVideoChat();
+  return { ...empty, ...stored, plan: { ...empty.plan, ...stored.plan } };
 }
 
 function toChatMessage(row: ChatMessageRow): ChatMessage {
@@ -1408,6 +1426,16 @@ CREATE TABLE IF NOT EXISTS module_storage (
 );
 `);
 
+/*
+ * A conversation can be about a video. Its media, the card of what has been
+ * decided and the written text sit beside the transcript as one JSON value:
+ * they are only ever read and written together, by that one conversation.
+ */
+MIGRATIONS.push(`
+ALTER TABLE chats ADD COLUMN kind TEXT NOT NULL DEFAULT 'picture';
+ALTER TABLE chats ADD COLUMN video_json TEXT;
+`);
+
 export class Store {
   private readonly db: Database.Database;
 
@@ -1463,12 +1491,48 @@ export class Store {
       .map(toChat);
   }
 
-  createChat(id: string, title = ''): ChatConversation {
+  createChat(id: string, title = '', kind: ChatKind = 'picture'): ChatConversation {
     const now = Date.now();
     this.db
-      .prepare('INSERT INTO chats (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)')
-      .run(id, title, now, now);
-    return { id, title, createdAt: now, updatedAt: now };
+      .prepare('INSERT INTO chats (id, title, kind, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+      .run(id, title, kind, now, now);
+    return { id, title, kind, createdAt: now, updatedAt: now };
+  }
+
+  setChatKind(id: string, kind: ChatKind): void {
+    this.db.prepare('UPDATE chats SET kind = ? WHERE id = ?').run(kind, id);
+  }
+
+  /** What a conversation about a video holds beside its transcript. */
+  getVideoChat(id: string): VideoChat {
+    const row = this.db
+      .prepare<[string], { video_json: string | null }>('SELECT video_json FROM chats WHERE id = ?')
+      .get(id);
+    return toVideoChat(row?.video_json ?? null);
+  }
+
+  /**
+   * Change it, and give back what it is now.
+   *
+   * Read and written in one go: the model and the person both write here, and a
+   * line one of them changed must not come back with what the other had read.
+   */
+  updateVideoChat(id: string, change: (video: VideoChat) => VideoChat): VideoChat {
+    const next = change(this.getVideoChat(id));
+    this.db.prepare('UPDATE chats SET video_json = ? WHERE id = ?').run(JSON.stringify(next), id);
+    return next;
+  }
+
+  /** The workflow the last video was made with, for the next conversation. */
+  lastVideoWorkflow(): string {
+    const row = this.db
+      .prepare<[], { video_json: string }>(
+        `SELECT video_json FROM chats
+          WHERE kind = 'video' AND json_extract(video_json, '$.workflowId') <> ''
+          ORDER BY updated_at DESC LIMIT 1`,
+      )
+      .get();
+    return row ? toVideoChat(row.video_json).workflowId : '';
   }
 
   getChat(id: string): ChatConversationDetail | null {
@@ -1482,7 +1546,12 @@ export class Store {
       .all(id)
       .map(toChatMessage);
 
-    return { ...toChat(row), messages };
+    const chat = toChat(row);
+    return {
+      ...chat,
+      messages,
+      ...(chat.kind === 'video' ? { video: toVideoChat(row.video_json) } : {}),
+    };
   }
 
   /** Only ever set from the first thing the user said, so a list is scannable. */

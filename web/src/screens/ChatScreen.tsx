@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { CHAT_IMAGE_SIZES } from '@latent/shared';
-import type { ChatMessage, ChatToolCall } from '@latent/shared';
+import type { ChatConversation, ChatMessage, ChatToolCall } from '@latent/shared';
 
 import { api } from '../api/client';
 import { useGeneration, useGenerations, useSettings } from '../api/queries';
@@ -23,7 +23,8 @@ import {
   Sheet,
   Spinner,
 } from '../components/ui';
-import { useChatStore } from '../state/chat';
+import { AddMedia, TextStrip, VideoBoard, WritingText } from '../components/VideoBoard';
+import { freshMedia, useChatStore } from '../state/chat';
 import { pastedImages, useFileDrop } from '../state/dropFiles';
 import { useGridSettings } from '../state/grid';
 import { useWide } from '../state/layout';
@@ -98,6 +99,8 @@ const TOOL_LABELS: Record<ChatToolCall['tool'], string> = {
   revise_prompt: 'Proposed a rewrite',
   prompt_blocks: 'Proposed blocks',
   ask_user: 'Asked something',
+  update_plan: 'Updated the card',
+  write_text: 'Wrote the text',
 };
 
 /**
@@ -148,7 +151,14 @@ export function ChatScreen() {
   const run = useChatStore((state) => state.run);
   const store = useChatStore.getState;
 
-  const autonomous = settings.data?.chat.autonomous;
+  /** What a conversation about a video holds; nothing in one about a picture. */
+  const video = chat?.video;
+  const uploading = useChatStore((state) => state.uploading);
+  /** The text is being written, by the button or because the model was told to. */
+  const writing = video !== undefined && run.phase === 'thinking' && run.want === 'prompt';
+  const [adding, setAdding] = useState(false);
+
+  const autonomous = video ? undefined : settings.data?.chat.autonomous;
   const wandering = run.mode === 'wander';
   /** A prompt has been asked for by name and nothing has come back yet. */
   const asking = run.phase === 'thinking' && (run.want === 'prompt' || run.want === 'freshPrompt');
@@ -286,18 +296,21 @@ export function ChatScreen() {
     somebody wants attached. `pastedImages` returns nothing for a text paste, so
     the ordinary case never reaches this at all.
   */
-  const drop = useFileDrop((files) => void attach(files));
+  const drop = useFileDrop((files) => void take(files), video ? { accept: () => true } : {});
 
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       const images = pastedImages(event);
       if (images.length === 0) return;
       event.preventDefault();
-      void attach(images);
+      void take(images);
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
   });
+
+  /** A video's media go up whole: the run needs them, not only the model. */
+  const take = (files: File[]) => (video ? store().uploadMedia(files) : attach(files));
 
   const attach = async (files: File[] | FileList) => {
     store().setError(null);
@@ -402,7 +415,9 @@ export function ChatScreen() {
             >
               ≡
             </button>
-            {/*
+            {!video && (
+              <>
+                {/*
             Off wandering: picture after picture, out of your own notes.
 
             Beside the other two mode buttons because it is the third answer to
@@ -410,22 +425,22 @@ export function ChatScreen() {
             like, and this is being shown things made out of it without deciding
             anything.
           */}
-            <button
-              type="button"
-              aria-pressed={wandering}
-              // Not "…what you like": the ♥ beside it is called that, and two
-              // controls whose names contain one another are two controls nothing
-              // reading the screen aloud can tell apart.
-              aria-label="Wander through your notes"
-              onClick={() => (wandering ? store().stopWander() : void store().startWander())}
-              className={cn(
-                'grid size-9 place-items-center rounded-full text-base',
-                wandering ? CONTROL_FACE_SET : CONTROL_FACE,
-              )}
-            >
-              ❋
-            </button>
-            {/*
+                <button
+                  type="button"
+                  aria-pressed={wandering}
+                  // Not "…what you like": the ♥ beside it is called that, and two
+                  // controls whose names contain one another are two controls nothing
+                  // reading the screen aloud can tell apart.
+                  aria-label="Wander through your notes"
+                  onClick={() => (wandering ? store().stopWander() : void store().startWander())}
+                  className={cn(
+                    'grid size-9 place-items-center rounded-full text-base',
+                    wandering ? CONTROL_FACE_SET : CONTROL_FACE,
+                  )}
+                >
+                  ❋
+                </button>
+                {/*
             Left to get on with it.
 
             A mode rather than a button that does something: while it is on, the
@@ -435,18 +450,20 @@ export function ChatScreen() {
             and because switching it on for one picture and off again should not
             be a trip to Settings.
           */}
-            <button
-              type="button"
-              aria-pressed={autonomous?.enabled === true}
-              aria-label="Carry on by itself"
-              onClick={() => void toggleAutonomous()}
-              className={cn(
-                'grid size-9 place-items-center rounded-full text-base',
-                autonomous?.enabled ? CONTROL_FACE_SET : CONTROL_FACE,
-              )}
-            >
-              ∞
-            </button>
+                <button
+                  type="button"
+                  aria-pressed={autonomous?.enabled === true}
+                  aria-label="Carry on by itself"
+                  onClick={() => void toggleAutonomous()}
+                  className={cn(
+                    'grid size-9 place-items-center rounded-full text-base',
+                    autonomous?.enabled ? CONTROL_FACE_SET : CONTROL_FACE,
+                  )}
+                >
+                  ∞
+                </button>
+              </>
+            )}
             {/*
             Next to the chat list, because it belongs to the same question.
 
@@ -460,14 +477,19 @@ export function ChatScreen() {
             each shot rendered as a clip and the clips joined. Up here with the
             other modes because it is another way of using the same model.
           */}
-            <button
-              type="button"
-              onClick={() => setShowScripts(true)}
-              aria-label="Script writer"
-              className={cn('grid size-9 place-items-center rounded-full text-base', CONTROL_FACE)}
-            >
-              🎬
-            </button>
+            {!video && (
+              <button
+                type="button"
+                onClick={() => setShowScripts(true)}
+                aria-label="Script writer"
+                className={cn(
+                  'grid size-9 place-items-center rounded-full text-base',
+                  CONTROL_FACE,
+                )}
+              >
+                🎬
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowTaste(true)}
@@ -490,6 +512,8 @@ export function ChatScreen() {
           </div>
         </div>
 
+        {video && <VideoBoard key={chat.id} video={video} />}
+
         {/*
         Blurred while a tool dialog is up. The dialog is a decision about
         something in this transcript, so the transcript stays visible — just
@@ -506,11 +530,45 @@ export function ChatScreen() {
         >
           {chat.messages.length === 0 && !streaming && (
             <div className="py-10 text-center text-sm text-muted">
-              <p>Ask for prompt ideas, or describe what you want and ask for a prompt.</p>
-              <p className="mt-2 text-xs">
-                Anything it proposes — blocks, a finished prompt — arrives as something to accept or
-                throw away.
-              </p>
+              {/* Only here: once something is said, a new chat is where the other
+                  kind begins. */}
+              <div
+                role="group"
+                aria-label="What this chat is for"
+                className="mx-auto mb-5 flex w-fit rounded-full border border-line bg-surface p-0.5"
+              >
+                {(['picture', 'video'] as const).map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    aria-pressed={chat.kind === kind}
+                    onClick={() => void store().setKind(kind)}
+                    className={cn(
+                      'rounded-full px-4 py-1.5 text-sm',
+                      chat.kind === kind && CONTROL_FACE_SET,
+                    )}
+                  >
+                    {kind === 'picture' ? 'Picture' : 'Video'}
+                  </button>
+                ))}
+              </div>
+              {video ? (
+                <>
+                  <p>Say what you have in mind, or add pictures, clips and sounds with ＋.</p>
+                  <p className="mt-2 text-xs">
+                    What you decide together lands on the card above. When it is all there, press ✦
+                    to have the text written.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p>Ask for prompt ideas, or describe what you want and ask for a prompt.</p>
+                  <p className="mt-2 text-xs">
+                    Anything it proposes — blocks, a finished prompt — arrives as something to
+                    accept or throw away.
+                  </p>
+                </>
+              )}
             </div>
           )}
 
@@ -542,7 +600,9 @@ export function ChatScreen() {
               </div>
             )}
 
-            {streaming && (
+            {writing && <WritingText text={streaming?.content ?? ''} />}
+
+            {streaming && !writing && (
               <div className="space-y-1">
                 {streaming.thinking !== '' && (
                   <ThinkingBlock text={streaming.thinking} live={streaming.content === ''} />
@@ -559,7 +619,9 @@ export function ChatScreen() {
           <div ref={bottomRef} />
         </div>
 
-        <ErrorNote>{error}</ErrorNote>
+        <ErrorNote>{error ?? run.error}</ErrorNote>
+
+        {video && <TextStrip video={video} busy={run.phase === 'thinking'} />}
 
         {/*
         What was put aside, and the way back to it.
@@ -681,12 +743,13 @@ export function ChatScreen() {
           <div className="flex items-end gap-2">
             <button
               type="button"
-              onClick={() => fileRef.current?.click()}
-              aria-label="Attach an image"
+              onClick={() => (video ? setAdding(true) : fileRef.current?.click())}
+              aria-label={video ? 'Add media' : 'Attach an image'}
               className="grid size-10 shrink-0 place-items-center rounded-xl bg-surface-2 text-lg text-muted active:bg-surface-3"
             >
-              ＋
+              {uploading > 0 ? <Spinner className="size-4" /> : '＋'}
             </button>
+            {video && <AddMedia open={adding} onClose={() => setAdding(false)} />}
             <input
               ref={fileRef}
               type="file"
@@ -786,11 +849,15 @@ export function ChatScreen() {
                     (asking || choosing) && 'scale-95 text-accent',
                   )}
                   disabled={asking}
-                  onClick={() => setChoosing(!choosing)}
-                  aria-label="Build a prompt"
-                  aria-expanded={choosing}
+                  onClick={() => (video ? void store().askForPrompt() : setChoosing(!choosing))}
+                  aria-label={video ? 'Write the text' : 'Build a prompt'}
+                  {...(video ? {} : { 'aria-expanded': choosing })}
                   aria-busy={asking}
-                  title="Build a prompt from this conversation"
+                  title={
+                    video
+                      ? 'Write the text of the video from the card'
+                      : 'Build a prompt from this conversation'
+                  }
                 >
                   {asking ? <Spinner className="size-4" /> : '✦'}
                 </Button>
@@ -800,7 +867,7 @@ export function ChatScreen() {
             {/* Stop sits beside Send rather than replacing it: replacing it makes
               the one button mean two things, and the moment you want to stop is
               the moment you are already reaching for that corner. */}
-            {streaming && (
+            {(streaming || writing) && (
               <Button
                 variant="secondary"
                 className="size-10 shrink-0 rounded-xl p-0 text-base"
@@ -825,7 +892,8 @@ export function ChatScreen() {
             */
               disabled={
                 run.phase === 'thinking' ||
-                (draft.trim() === '' && attachments.length === 0) ||
+                (draft.trim() === '' && attachments.length === 0 && freshMedia(chat) === '') ||
+                uploading > 0 ||
                 // A picture still being shrunk would go up empty.
                 attachments.some((entry) => entry.dataUrl === '')
               }
@@ -1131,7 +1199,11 @@ function MessageRow({
     opens the same dialog — the row would be a second door to a room you are
     already standing in.
   */
-  const quiet = call?.tool === 'build_prompt' && call.fromWander === true;
+  const quiet =
+    (call?.tool === 'build_prompt' && call.fromWander === true) ||
+    // Carried out at once, and what came of it is the line below.
+    call?.tool === 'update_plan' ||
+    call?.tool === 'write_text';
 
   return (
     <div className="space-y-1">
@@ -1405,7 +1477,7 @@ function SavedChats({
   onOpen: (id: string) => Promise<void>;
   onNew: () => void;
 }) {
-  const [chats, setChats] = useState<{ id: string; title: string; updatedAt: number }[]>([]);
+  const [chats, setChats] = useState<ChatConversation[]>([]);
 
   useEffect(() => {
     void api.chats().then(setChats);
@@ -1428,7 +1500,10 @@ function SavedChats({
                 entry.id === currentId && 'bg-accent/15 text-accent',
               )}
             >
-              <span className="block truncate">{entry.title || 'Untitled'}</span>
+              <span className="block truncate">
+                {entry.kind === 'video' && <span className="text-accent">Video · </span>}
+                {entry.title || 'Untitled'}
+              </span>
               <span className="block text-[10px] text-muted">
                 {new Date(entry.updatedAt).toLocaleString()}
               </span>

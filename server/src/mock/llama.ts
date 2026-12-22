@@ -20,6 +20,8 @@ export interface ScriptedReply {
   /** Wrapped in Gemma 4's thought channel, which leaks into content routinely. */
   channelThinking?: string;
   toolCall?: { name: string; arguments: unknown };
+  /** More than one in a single answer, as larger models do. */
+  toolCalls?: { name: string; arguments: unknown }[];
   /**
    * Wait this long after the content before finishing, as a slow model does.
    *
@@ -41,6 +43,8 @@ export function createMockLlama(
      * whatever happens here happens to somebody who never asked for it.
      */
     refuseImages?: boolean;
+    /** Report a model that takes sound, as `/v1/models` does for one. */
+    hears?: boolean;
   } = {},
 ) {
   const app: FastifyInstance = Fastify({
@@ -52,7 +56,16 @@ export function createMockLlama(
   /** Every request body seen, so a test can assert what was actually sent. */
   const seen: Record<string, unknown>[] = [];
 
-  app.get('/v1/models', async () => ({ data: [{ id: 'mock-model' }] }));
+  app.get('/v1/models', async () => ({
+    data: [
+      {
+        id: 'mock-model',
+        ...(options.hears
+          ? { architecture: { input_modalities: ['text', 'image', 'audio'] } }
+          : {}),
+      },
+    ],
+  }));
 
   app.post('/v1/chat/completions', async (request, reply) => {
     const body = request.body as Record<string, unknown>;
@@ -99,18 +112,19 @@ export function createMockLlama(
       // Cut off by the client in the meantime: nothing left to write to.
       if (reply.raw.destroyed || reply.raw.writableEnded) return;
     }
-    if (script.toolCall) {
+    const calls = script.toolCalls ?? (script.toolCall ? [script.toolCall] : []);
+    calls.forEach((call, index) => {
       // Split across deltas the way a real server sends them: the name first,
       // then the arguments a few characters at a time.
       frame({
         tool_calls: [
-          { index: 0, id: 'call_mock_1', function: { name: script.toolCall.name, arguments: '' } },
+          { index, id: `call_mock_${index + 1}`, function: { name: call.name, arguments: '' } },
         ],
       });
-      for (const chunk of split(JSON.stringify(script.toolCall.arguments), 12)) {
-        frame({ tool_calls: [{ index: 0, function: { arguments: chunk } }] });
+      for (const chunk of split(JSON.stringify(call.arguments), 12)) {
+        frame({ tool_calls: [{ index, function: { arguments: chunk } }] });
       }
-    }
+    });
 
     reply.raw.write('data: [DONE]\n\n');
     reply.raw.end();

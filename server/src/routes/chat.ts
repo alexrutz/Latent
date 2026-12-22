@@ -5,13 +5,17 @@ import type {
   ChatAttachment,
   ChatConversationDetail,
   ChatEvent,
+  ChatKind,
   ChatToolResult,
+  PlanLine,
   ProposedBlock,
 } from '@latent/shared';
+import { MAX_VIDEO_SECONDS, MAX_VIDEO_SEGMENTS, PLAN_LINES } from '@latent/shared';
 
 import { ChatEngine, type IntentResult } from '../chat/engine.js';
 import { DEFAULT_SYSTEM_PROMPT, LlamaClient } from '../chat/llama.js';
 import { llamaClient } from '../chat/turn.js';
+import { addMedia, generateVideo, saveText, videoWorkflows } from '../chat/video.js';
 import { toConfig } from './connections.js';
 import type { AppContext } from './context.js';
 
@@ -93,8 +97,15 @@ export function registerChatRoutes(app: FastifyInstance, ctx: AppContext): ChatE
 
   app.get('/api/chat/conversations', async () => ctx.store.listChats());
 
-  app.post('/api/chat/conversations', async (_request, reply) =>
-    reply.code(201).send(ctx.store.createChat(randomUUID())),
+  app.post<{ Body: { kind?: ChatKind } | null }>(
+    '/api/chat/conversations',
+    async (request, reply) => {
+      const kind = request.body?.kind === 'video' ? 'video' : 'picture';
+      const workflowId = kind === 'video' ? ctx.store.lastVideoWorkflow() : '';
+      const chat = ctx.store.createChat(randomUUID(), '', kind);
+      if (workflowId) ctx.store.updateVideoChat(chat.id, (video) => ({ ...video, workflowId }));
+      return reply.code(201).send(chat);
+    },
   );
 
   /**
@@ -183,7 +194,12 @@ export function registerChatRoutes(app: FastifyInstance, ctx: AppContext): ChatE
       }
     }
 
-    if (content === '' && attachments.length === 0) {
+    /*
+     * Media that nobody has spoken about yet are something to send: "here, look
+     * at these" is how such a conversation usually starts.
+     */
+    const added = (chat.video?.media ?? []).filter((one) => one.fresh).map((one) => one.name);
+    if (content === '' && attachments.length === 0 && added.length === 0) {
       return reply.code(400).send({ error: 'Nothing to send.' });
     }
 
@@ -191,7 +207,7 @@ export function registerChatRoutes(app: FastifyInstance, ctx: AppContext): ChatE
       reply,
       engine.runner(chat.id).accept({
         type: 'say',
-        content,
+        content: content || (added.length > 0 ? added.join(', ') : ''),
         ...(attachments.length > 0 ? { attachments } : {}),
       }),
     );
@@ -205,21 +221,22 @@ export function registerChatRoutes(app: FastifyInstance, ctx: AppContext): ChatE
    * different one rather than the same one again; `instant` queues whatever
    * comes back without stopping to show it.
    */
-  app.post<{ Params: { id: string }; Body: { fresh?: boolean; instant?: boolean } }>(
-    '/api/chat/conversations/:id/prompt',
-    async (request, reply) => {
-      const chat = ctx.store.getChat(request.params.id);
-      if (!chat) return reply.code(404).send({ error: 'No such conversation' });
-      return settle(
-        reply,
-        engine.runner(chat.id).accept({
-          type: 'prompt',
-          fresh: request.body?.fresh === true,
-          instant: request.body?.instant === true,
-        }),
-      );
-    },
-  );
+  app.post<{
+    Params: { id: string };
+    Body: { fresh?: boolean; instant?: boolean; change?: string };
+  }>('/api/chat/conversations/:id/prompt', async (request, reply) => {
+    const chat = ctx.store.getChat(request.params.id);
+    if (!chat) return reply.code(404).send({ error: 'No such conversation' });
+    return settle(
+      reply,
+      engine.runner(chat.id).accept({
+        type: 'prompt',
+        fresh: request.body?.fresh === true,
+        instant: request.body?.instant === true,
+        ...(request.body?.change ? { change: request.body.change.slice(0, 4000) } : {}),
+      }),
+    );
+  });
 
   /** Start or stop wandering: picture after picture out of your own notes. */
   app.post<{ Params: { id: string }; Body: { on?: boolean } }>(
@@ -296,6 +313,148 @@ export function registerChatRoutes(app: FastifyInstance, ctx: AppContext): ChatE
       }),
     );
   });
+
+  /* ---------------------------------------------------------------- */
+  /* A conversation about a video                                      */
+  /* ---------------------------------------------------------------- */
+
+  /** The workflows a video can be made with: those with a Prompt Writer. */
+  app.get('/api/chat/video/workflows', async () => videoWorkflows(ctx));
+
+  /** The conversation, if it is about a video; otherwise the reply says so. */
+  const videoChat = (id: string, reply: FastifyReply): ChatConversationDetail | null => {
+    const chat = ctx.store.getChat(id);
+    if (chat?.kind === 'video') return chat;
+    void reply.code(404).send({ error: 'No such conversation' });
+    return null;
+  };
+
+  /** Change what a conversation is for, as long as nothing has been said in it. */
+  app.post<{ Params: { id: string }; Body: { kind?: ChatKind } }>(
+    '/api/chat/conversations/:id/kind',
+    async (request, reply) => {
+      const chat = ctx.store.getChat(request.params.id);
+      if (!chat) return reply.code(404).send({ error: 'No such conversation' });
+      if (chat.messages.length > 0) {
+        return reply.code(409).send({ error: 'That conversation has already begun.' });
+      }
+      const kind = request.body?.kind === 'video' ? 'video' : 'picture';
+      const workflowId = kind === 'video' ? ctx.store.lastVideoWorkflow() : '';
+      ctx.store.setChatKind(chat.id, kind);
+      if (workflowId) ctx.store.updateVideoChat(chat.id, (video) => ({ ...video, workflowId }));
+      return { ok: true };
+    },
+  );
+
+  /** Add a file from one of ComfyUI's folders. Uploads are in `input/`. */
+  app.post<{ Params: { id: string }; Body: { value?: string } }>(
+    '/api/chat/conversations/:id/media',
+    async (request, reply) => {
+      const chat = videoChat(request.params.id, reply);
+      if (!chat) return reply;
+      const value = request.body?.value?.trim();
+      if (!value) return reply.code(400).send({ error: 'Which file?' });
+      const { error } = await addMedia(ctx, chat.id, value);
+      return error ? reply.code(400).send({ error }) : ctx.store.getVideoChat(chat.id);
+    },
+  );
+
+  /** Say what one of them is for. */
+  app.patch<{ Params: { id: string; mediaId: string }; Body: { use?: string } }>(
+    '/api/chat/conversations/:id/media/:mediaId',
+    async (request, reply) => {
+      const chat = videoChat(request.params.id, reply);
+      if (!chat) return reply;
+      const use = (request.body?.use ?? '').trim().slice(0, 2000);
+      return ctx.store.updateVideoChat(chat.id, (video) => ({
+        ...video,
+        media: video.media.map((one) =>
+          one.id === request.params.mediaId ? { ...one, use } : one,
+        ),
+      }));
+    },
+  );
+
+  app.delete<{ Params: { id: string; mediaId: string } }>(
+    '/api/chat/conversations/:id/media/:mediaId',
+    async (request, reply) => {
+      const chat = videoChat(request.params.id, reply);
+      if (!chat) return reply;
+      return ctx.store.updateVideoChat(chat.id, (video) => ({
+        ...video,
+        media: video.media.filter((one) => one.id !== request.params.mediaId),
+      }));
+    },
+  );
+
+  /**
+   * Lines of the card, written by hand, and which workflow to use.
+   *
+   * A line written here is marked as the person's own, which the model is told;
+   * emptied, it is open again and anybody's.
+   */
+  app.patch<{
+    Params: { id: string };
+    Body: Partial<Record<PlanLine, string>> & {
+      seconds?: number | null;
+      segments?: number | null;
+      workflowId?: string;
+    };
+  }>('/api/chat/conversations/:id/plan', async (request, reply) => {
+    const chat = videoChat(request.params.id, reply);
+    if (!chat) return reply;
+    const body = request.body ?? {};
+    const number = (value: unknown, most: number): number | null =>
+      typeof value === 'number' && value > 0 ? Math.min(value, most) : null;
+
+    return ctx.store.updateVideoChat(chat.id, (video) => {
+      const plan = { ...video.plan };
+      const mine = new Set(plan.mine);
+      for (const { key } of PLAN_LINES) {
+        const value = body[key];
+        if (typeof value !== 'string') continue;
+        plan[key] = value.trim().slice(0, 8000);
+        if (plan[key]) mine.add(key);
+        else mine.delete(key);
+      }
+      if (body.seconds !== undefined) {
+        plan.seconds = number(body.seconds, MAX_VIDEO_SECONDS);
+        if (plan.seconds) mine.add('seconds');
+        else mine.delete('seconds');
+      }
+      if (body.segments !== undefined) {
+        const count = number(body.segments, MAX_VIDEO_SEGMENTS);
+        plan.segments = count && Math.max(1, Math.round(count));
+      }
+      return {
+        ...video,
+        plan: { ...plan, mine: [...mine] },
+        ...(typeof body.workflowId === 'string' ? { workflowId: body.workflowId } : {}),
+      };
+    });
+  });
+
+  /** The text as somebody corrected it. Empty throws it away. */
+  app.put<{ Params: { id: string }; Body: { text?: string } }>(
+    '/api/chat/conversations/:id/text',
+    async (request, reply) => {
+      const chat = videoChat(request.params.id, reply);
+      if (!chat) return reply;
+      return saveText(ctx, chat.id, (request.body?.text ?? '').slice(0, 400_000));
+    },
+  );
+
+  /** Make the video, from the text as it is. */
+  app.post<{ Params: { id: string }; Body: { workflowId?: string } | null }>(
+    '/api/chat/conversations/:id/generate',
+    async (request, reply) => {
+      const chat = videoChat(request.params.id, reply);
+      if (!chat) return reply;
+      const { generationId, error } = await generateVideo(ctx, chat.id, request.body?.workflowId);
+      if (error) return reply.code(400).send({ error });
+      return { generationId };
+    },
+  );
 
   /** Stop whatever is happening — the turn in flight, and any loop around it. */
   app.post<{ Params: { id: string } }>(
@@ -398,10 +557,7 @@ export function registerChatRoutes(app: FastifyInstance, ctx: AppContext): ChatE
 }
 
 /** One shape for every intent's answer, so the client has one thing to check. */
-async function settle(
-  reply: FastifyReply,
-  result: Promise<IntentResult>,
-): Promise<FastifyReply> {
+async function settle(reply: FastifyReply, result: Promise<IntentResult>): Promise<FastifyReply> {
   const { error, conflict } = await result;
   // A proposal decided twice is a double tap or a second phone, not a fault:
   // 409 says "that already happened" and the client re-reads rather than

@@ -48,10 +48,24 @@ export interface QueueBatchResult {
 export async function queueBatch(
   ctx: AppContext,
   body: GenerateRequest,
+  options: QueueBatchOptions = {},
 ): Promise<QueueBatchResult | { notFound: true }> {
   const detail = ctx.store.getWorkflow(body.workflowId);
   if (!detail) return { notFound: true };
-  return runBatch(ctx, detail, body);
+  if (!options.inputs) return runBatch(ctx, detail, body, options);
+
+  const graph = structuredClone(detail.graph);
+  for (const [nodeId, inputs] of Object.entries(options.inputs)) {
+    if (graph[nodeId]) Object.assign(graph[nodeId].inputs, inputs);
+  }
+  return runBatch(ctx, { ...detail, graph }, body, options);
+}
+
+export interface QueueBatchOptions {
+  /** Inputs to set by node, whether or not the form has a field for them. */
+  inputs?: Record<string, Record<string, string | number | boolean>>;
+  /** False leaves the form as whoever last used it left it. */
+  remember?: boolean;
 }
 
 /** The batch itself, once the workflow has been found. */
@@ -59,6 +73,7 @@ async function runBatch(
   ctx: AppContext,
   detail: NonNullable<ReturnType<AppContext['store']['getWorkflow']>>,
   body: GenerateRequest,
+  options: QueueBatchOptions = {},
 ): Promise<QueueBatchResult> {
   const values = body.values ?? {};
   /*
@@ -74,7 +89,7 @@ async function runBatch(
   // Remember what the user last typed so the form reopens where they left it.
   // Deliberately the typed values, never a drawn prompt — otherwise the form
   // would fill with random text the next time it is opened.
-  ctx.store.updateWorkflow(detail.id, { lastValues: values });
+  if (options.remember !== false) ctx.store.updateWorkflow(detail.id, { lastValues: values });
 
   /*
    * Random prompt mode.

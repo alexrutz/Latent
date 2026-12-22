@@ -150,9 +150,9 @@ export function ToolDialog({
           />
         ) : call.tool === 'ask_user' ? (
           <AskUserBody call={call} onResolve={onResolve} />
-        ) : (
+        ) : call.tool === 'prompt_blocks' ? (
           <PromptBlocksBody call={call} onResolve={onResolve} />
-        )}
+        ) : null /* A video's card and text are not decided in a dialog. */}
       </div>
     </div>,
     document.body,

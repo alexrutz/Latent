@@ -362,6 +362,33 @@ def plan_timing(duration: float, segments: int,
     return Timing(count, window, overlap)
 
 
+def prompts_from(text: str, timing: Timing) -> Tuple[List[str], List[str]]:
+    """A text's prompt for each segment, and what the text lacks for them."""
+    texts = split_segments(text, timing.count)
+    missing = [f"segment {index}" for index, one in enumerate(texts, 1) if not one]
+    if timing.count > 1 and not any(_WHOLE_PROMPT.search(one) for one in texts):
+        shared = shared_sections(text)
+        if not (shared.get("people") or shared.get("place")):
+            missing.append("the shared part")
+        elif not missing:
+            texts = build_prompts(shared, texts, shared_frames(
+                timing.count, timing.window, timing.overlap) / timing.window)
+    return [_with_music_line(one) for one in texts], missing
+
+
+def finished_prompts(text: str, timing: Timing) -> List[str]:
+    """The prompts of a text that is already written, or an error naming the gap."""
+    texts, missing = prompts_from(text, timing)
+    if _DIVIDER.search(text) and split_segments(text, timing.count + 1)[-1]:
+        missing = missing or ["only as many segments as that"]
+    if missing:
+        raise ValueError(
+            f"'segments' is {timing.count}, and the finished text does not have "
+            f"{', '.join(missing)}. Set 'segments' to as many as it was written for, "
+            "or empty 'finished_text' to have it written from the idea.")
+    return texts
+
+
 # --- where the size comes from -----------------------------------------------
 
 SIZE_FROM_RATIO = "aspect ratio"
@@ -373,6 +400,18 @@ _SIZE_MODES = {
     SIZE_FROM_PICTURE_SHAPE: FROM_IMAGE_RATIO,
     SIZE_FROM_PICTURE_SIZE: FROM_IMAGE_RESOLUTION,
 }
+
+# --- what the LLM is told ----------------------------------------------------
+
+
+def brief(system: str, timing: Timing, references: List[Dict[str, Any]]) -> Tuple[str, str]:
+    """The instructions for this many segments, and the facts that go with the idea."""
+    if timing.count > 1:
+        system += "\n\n" + SEGMENT_RULES.format(
+            count=timing.count, shared=SHARED,
+            dividers="\n".join(divider(index) for index in range(1, timing.count + 1)))
+    return system.strip(), f"{timing.timetable()}\n\n{_list_references(references)}"
+
 
 # --- remembering the LLM's answer --------------------------------------------
 
@@ -569,6 +608,15 @@ class ReferencePromptWriter:
                     "tooltip": "Optional: a 'Connect to llama-server' node. "
                                "Replaces base_url and the credentials.",
                 }),
+                # Optional, so that a workflow saved without it still runs.
+                "finished_text": ("STRING", {
+                    "default": "",
+                    "multiline": True,
+                    "tooltip": "A text that is already written, such as one worked "
+                               "out in Latent's chat. When there is one, it is used "
+                               "as it is and the LLM is not asked. Empty it to have "
+                               "the prompts written from the idea again.",
+                }),
             },
             "hidden": {"unique_id": "UNIQUE_ID", "graph": "PROMPT"},
         }
@@ -613,7 +661,7 @@ class ReferencePromptWriter:
 
     def write(self, prompt: str = "", duration: float = 10.0, segments: int = 1,
               overlap: int = DEFAULT_OVERLAP, unique_id: Any = None,
-              graph: Any = None, **kwargs):
+              graph: Any = None, finished_text: str = "", **kwargs):
         timing = plan_timing(duration, segments, overlap)
         if timing.count > PROMPT_OUTPUTS and graph is not None and not self._is_wired(
                 graph, unique_id, self.RETURN_NAMES.index("long_video")):
@@ -627,9 +675,13 @@ class ReferencePromptWriter:
             "video_fps": TARGET_FPS, "video_seconds": MAX_VIDEO_SECONDS,
             **_picker_values(kwargs),
         })
-        _tell(unique_id, f"{timing.describe()}\n{describe_media(references, kwargs)}")
+        finished = (finished_text or "").strip()
+        _tell(unique_id, f"{timing.describe()}\n{describe_media(references, kwargs)}"
+              + ("\nUsing the finished text; the LLM is not asked." if finished else ""))
         width, height = _size(media[0], kwargs)
-        texts, full_text, thought = self._ask(prompt, timing, references, kwargs)
+        texts, full_text, thought = (
+            (finished_prompts(finished, timing), finished, "") if finished
+            else self._ask(prompt, timing, references, kwargs))
         # Past the count there is nothing to say, and nothing is what goes out.
         whole = LongVideo(tuple(texts), width, height, timing.window,
                           shared_frames(timing.count, timing.window, timing.overlap),
@@ -664,14 +716,9 @@ class ReferencePromptWriter:
                              "your idea in 'prompt', or choose a reference.")
 
         count = timing.count
-        system = str(kwargs.get("system", DEFAULT_SYSTEM) or "")
-        question = f"{(prompt or '').strip()}\n\n{timing.timetable()}"
-        question += "\n\n" + _list_references(references)
-        if count > 1:
-            system += "\n\n" + SEGMENT_RULES.format(
-                count=count, shared=SHARED,
-                dividers="\n".join(divider(index) for index in range(1, count + 1)))
-        system, question = system.strip(), question.strip()
+        system, facts = brief(str(kwargs.get("system", DEFAULT_SYSTEM) or ""),
+                              timing, references)
+        question = f"{(prompt or '').strip()}\n\n{facts}".strip()
 
         server = kwargs.get("server")
         model = str(kwargs.get("model", "auto") or "auto")
@@ -720,16 +767,7 @@ class ReferencePromptWriter:
                     "The LLM ran out of tokens before it had finished the prompts. "
                     "Raise max_tokens (and the server's context size, if that is "
                     "what ran out), or set thinking to 'off'.")
-            texts = split_segments(text, count)
-            missing = [f"segment {index}" for index, one in enumerate(texts, 1) if not one]
-            if count > 1 and not any(_WHOLE_PROMPT.search(one) for one in texts):
-                shared = shared_sections(text)
-                if not (shared.get("people") or shared.get("place")):
-                    missing.append("the shared part")
-                elif not missing:
-                    texts = build_prompts(shared, texts, shared_frames(
-                        count, timing.window, timing.overlap) / timing.window)
-            texts = [_with_music_line(one) for one in texts]
+            texts, missing = prompts_from(text, timing)
             if not missing:
                 answer = (texts, text, thought or "")
                 if seed >= 0:
@@ -788,4 +826,5 @@ def _tell(node_id: Any, text: str) -> None:
         pass
 
 
-__all__ = ["ReferencePromptWriter", "split_segments", "plan_timing", "take_frames"]
+__all__ = ["ReferencePromptWriter", "brief", "plan_timing", "prompts_from", "split_segments",
+           "take_frames"]

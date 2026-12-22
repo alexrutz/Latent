@@ -34,6 +34,7 @@ const RULES = [
 
   // Chat, its tools and the notes it reads.
   [/Chat|state\/chat|chat\/|ToolDialog|Taste|taste|Wander|systemPrompts|Markdown/, ['chat']],
+  [/VideoBoard|ChatScreen|state\/chat|chat\/|FolderImagePicker|routes\/generate/, ['video-chat']],
   [/ScriptWriter|routes\/scripts/, ['script-writer']],
   [/Study|study|Variation/, ['studies']],
   [/Supervisor|supervisor/, ['supervisor']],

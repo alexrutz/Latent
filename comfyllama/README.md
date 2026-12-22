@@ -322,6 +322,14 @@ refused rather than cut. The prompts are kept until something the LLM sees
 changes; for new ones from the same idea change `llm_seed`, or set it to -1 for
 new ones every run.
 
+**A text that is already written** goes into `finished_text`, the last setting.
+The node then uses it as it is and asks no LLM: one prompt for one segment, or
+the shared part and a part for every segment as above. Latent's chat works such a
+text out with you and fills it in. Empty it to have the prompts written again.
+Two routes are there for the chat: `GET /comfyllama/chat/look` shows a picture,
+frames of a clip or a small WAV of a sound from the browsable folders, and
+`POST /comfyllama/chat/writer` gives the instructions this node would send.
+
 ## Minutes-long videos
 
 The sampler is not what limits a long H3 take: it works on one window at a

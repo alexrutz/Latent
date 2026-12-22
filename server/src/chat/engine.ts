@@ -5,6 +5,7 @@ import type {
   ChatMessage,
   ChatPartialReply,
   ChatRun,
+  ChatStreamEvent,
   ChatToolCall,
   ChatToolResult,
   ProposedBlock,
@@ -16,7 +17,8 @@ import { drawTaste } from '../taste.js';
 import { resolveProposedBlocks } from './blocks.js';
 import { START_OVER_INSTRUCTION, wanderInstruction } from './llama.js';
 import { queueChatPrompt } from './queue.js';
-import { runTurn, type TurnKind } from './turn.js';
+import { llamaClient, runTurn, type TurnKind } from './turn.js';
+import { onTheCard, writeText } from './video.js';
 
 /**
  * The conversation loop, on the server.
@@ -62,11 +64,20 @@ const BARREN_ROUNDS = 3;
 /** And how long to leave it before trying again, so a failing run is not a spin. */
 const BARREN_PAUSE_MS = 2_000;
 
+/** What is sent when media were added and nothing was typed. */
+const ONLY_NAMES = /^((Picture|Video|Audio) \d+(, )?)+$/;
+
 /** What a client asks for. Everything else is worked out from the state. */
 export type ChatIntent =
   | { type: 'say'; content: string; attachments?: ChatMessage['attachments'] }
   /** The ✦ button: ask for a prompt. `instant` queues it without a dialog. */
-  | { type: 'prompt'; fresh?: boolean; instant?: boolean }
+  | {
+      type: 'prompt';
+      fresh?: boolean;
+      instant?: boolean;
+      /** For a video: change this in the text there is, rather than write a new one. */
+      change?: string;
+    }
   | { type: 'wander'; on: boolean }
   /**
    * The ∞ button: carry on by itself.
@@ -118,6 +129,8 @@ class Runner {
   private partial: ChatPartialReply | null = null;
   private turn: AbortController | null = null;
   private advancing = false;
+  /** What to change in a video's text, from asking for it until it is taken up. */
+  private change = '';
   /** Set while a step is waiting for something; called to give up on it. */
   private release: (() => void) | null = null;
   private shown = new Set<string>();
@@ -221,15 +234,24 @@ class Runner {
      * So it is derived here instead, on every transition, and `wander` is left
      * alone because that one really is a kind of run rather than a preference.
      */
-    const run: ChatRun =
-      merged.mode === 'wander' ? merged : { ...merged, mode: this.autoMode() };
+    const run: ChatRun = merged.mode === 'wander' ? merged : { ...merged, mode: this.autoMode() };
     this.ctx.store.setChatRun(this.chatId, run);
     this.emit({ type: 'run', run });
     return run;
   }
 
-  /** Whether runs carry on by themselves, as the setting says right now. */
+  /** Whether this conversation is about a video rather than a picture. */
+  private get isVideo(): boolean {
+    return this.ctx.store.getChat(this.chatId)?.kind === 'video';
+  }
+
+  /**
+   * Whether runs carry on by themselves, as the setting says right now.
+   *
+   * Never for a video: nothing there is accepted on anybody's behalf.
+   */
   private autoEnabled(): boolean {
+    if (this.isVideo) return false;
     return this.ctx.store.getSettings().chat.autonomous.enabled;
   }
 
@@ -296,7 +318,10 @@ class Runner {
 
     // The first thing said names the conversation, so a list of them is
     // scannable without opening each one.
-    if (chat.title === '') this.ctx.store.renameChat(chat.id, intent.content || 'Picture');
+    // "Picture 1, Video 1" would be the name of every one that begins with media.
+    if (chat.title === '' && !(chat.kind === 'video' && ONLY_NAMES.test(intent.content))) {
+      this.ctx.store.renameChat(chat.id, intent.content || 'Picture');
+    }
 
     /*
      * Saying something takes over: a wandering run stands aside, an autonomous
@@ -330,6 +355,7 @@ class Runner {
     }
 
     this.abortTurn();
+    this.change = intent.change?.trim() ?? '';
     // The button is a fresh instruction, so it releases a halted run too.
     this.setRun({
       phase: 'thinking',
@@ -345,8 +371,7 @@ class Runner {
        * one instruction: do not stop to show me this one.
        */
       autoAccept:
-        intent.instant === true ||
-        this.ctx.store.getSettings().chat.promptButton === 'generate',
+        intent.instant === true || this.ctx.store.getSettings().chat.promptButton === 'generate',
       note: null,
       error: null,
       awaiting: null,
@@ -430,6 +455,7 @@ class Runner {
 
   private async setWandering(on: boolean): Promise<IntentResult> {
     if (!on) return this.stop();
+    if (this.isVideo) return { error: 'Wandering is for pictures.' };
 
     const run = this.run;
     if (run.mode === 'wander') return {};
@@ -439,9 +465,7 @@ class Runner {
     return {};
   }
 
-  private async decide(
-    intent: Extract<ChatIntent, { type: 'decide' }>,
-  ): Promise<IntentResult> {
+  private async decide(intent: Extract<ChatIntent, { type: 'decide' }>): Promise<IntentResult> {
     const chat = this.ctx.store.getChat(this.chatId);
     const message = chat?.messages.find((candidate) => candidate.id === intent.messageId);
     if (!message?.toolCall) return { error: 'No such tool call' };
@@ -626,6 +650,11 @@ class Runner {
     this.turn = controller;
     this.partial = { content: '', thinking: '' };
 
+    if (this.isVideo) {
+      await this.thinkVideo(controller, run);
+      return false;
+    }
+
     const kind = this.turnKind(run);
     const settings = this.ctx.store.getSettings().chat;
 
@@ -635,17 +664,7 @@ class Runner {
       ...(run.mode === 'wander' && settings.wander.sampling === 'own'
         ? { sampling: settings.wander.ownSampling }
         : {}),
-      emit: (event) => {
-        if (event.type === 'content' && this.partial) {
-          this.partial.content += event.text;
-          this.emit({ type: 'content', text: event.text });
-        } else if (event.type === 'thinking' && this.partial) {
-          this.partial.thinking += event.text;
-          this.emit({ type: 'thinking', text: event.text });
-        }
-        // A tool call is not a delta anybody draws: it becomes either a dialog
-        // or a queued render, and both of those are run-state changes.
-      },
+      emit: this.forward,
     });
 
     /*
@@ -678,7 +697,11 @@ class Runner {
       return false;
     }
     if (result.error) {
-      this.setRun({ ...IDLE_RUN, mode: run.mode === 'wander' ? 'manual' : run.mode, error: result.error });
+      this.setRun({
+        ...IDLE_RUN,
+        mode: run.mode === 'wander' ? 'manual' : run.mode,
+        error: result.error,
+      });
       return false;
     }
 
@@ -709,6 +732,144 @@ class Runner {
     }
 
     return this.handleCall(result.messageId, result.call, run);
+  }
+
+  /** What arrives of a reply, to whoever is watching. */
+  private readonly forward = (event: ChatStreamEvent): void => {
+    if (event.type === 'content' && this.partial) {
+      this.partial.content += event.text;
+      this.emit({ type: 'content', text: event.text });
+    } else if (event.type === 'thinking' && this.partial) {
+      this.partial.thinking += event.text;
+      this.emit({ type: 'thinking', text: event.text });
+    }
+    // A tool call is not a delta anybody draws: it becomes either a dialog
+    // or a queued render, and both of those are run-state changes.
+  };
+
+  /**
+   * One step of a conversation about a video.
+   *
+   * A reply, which may put something on the card, ask a question or have the
+   * text written; or the text itself, when its button was pressed. Each ends
+   * with the conversation waiting for somebody, never with a render.
+   */
+  private async thinkVideo(controller: AbortController, run: ChatRun): Promise<void> {
+    /** Cut off for something else, which has set the state it wanted. */
+    const over = () => this.closed || this.turn !== controller;
+    const finish = (patch: Partial<ChatRun>) => {
+      this.turn = null;
+      this.partial = null;
+      this.setRun({ ...IDLE_RUN, ...patch });
+    };
+
+    /** Something new is about to arrive: what is on screen of the last is stored. */
+    const again = (want: ChatRun['want']) => {
+      this.partial = { content: '', thinking: '' };
+      this.setRun({ want });
+      this.emit({ type: 'sync', run: this.run, partial: this.partial });
+    };
+
+    if (run.want === 'prompt' || run.want === 'freshPrompt') {
+      const { change } = this;
+      this.change = '';
+      if (change) {
+        // Said like anything else, so that the conversation knows about it.
+        this.ctx.store.insertChatMessage(this.chatId, {
+          id: randomUUID(),
+          role: 'user',
+          content: change,
+          createdAt: Date.now(),
+        });
+        this.emit({ type: 'message', messageId: '' });
+      }
+      const done = await this.writeVideoText(controller, change);
+      if (over()) return;
+      if (done.summary) {
+        this.ctx.store.insertChatMessage(this.chatId, {
+          id: randomUUID(),
+          // An answer to what they said; without that, only a line for the screen.
+          role: change ? 'assistant' : 'note',
+          content: done.summary,
+          createdAt: Date.now(),
+        });
+        this.emit({ type: 'message', messageId: '' });
+      }
+      finish(done.error ? { error: done.error } : {});
+      return;
+    }
+
+    /*
+     * Twice at most. A small model often answers with nothing but the update to
+     * the card, and what was wanted was a reply; so it is asked for one, with
+     * the card out of its reach.
+     */
+    for (const withoutPlan of [false, true]) {
+      const result = await runTurn(this.ctx, this.chatId, {
+        kind: { kind: 'video', withoutPlan },
+        signal: controller.signal,
+        emit: this.forward,
+      });
+      if (this.closed) return;
+      const { call, messageId } = result;
+      if (messageId) this.emit({ type: 'message', messageId });
+      if (call && messageId && (result.stopped || over())) {
+        // Nobody will carry it out now, and a call without an answer is one no
+        // template continues from.
+        this.settleCall(messageId, { decision: 'rejected', note: 'It was stopped.' });
+      }
+      if (over()) return;
+      if (result.error) return finish({ error: result.error });
+      if (!call || !messageId || result.stopped) return finish({});
+
+      if (call.tool === 'ask_user') return finish({ phase: 'awaiting', awaiting: messageId });
+
+      if (call.tool === 'write_text') {
+        // Under the name the button gives it, so that it is told apart on screen.
+        again('prompt');
+        const done = await this.writeVideoText(controller, call.change ?? '');
+        if (this.closed) return;
+        this.settleCall(messageId, {
+          decision: done.summary ? 'accepted' : 'rejected',
+          note: done.summary ?? `The text was not written. ${done.error ?? 'It was stopped.'}`,
+        });
+        if (over()) return;
+        return finish(done.error ? { error: done.error } : {});
+      }
+
+      if (call.tool !== 'update_plan') return finish({});
+      this.settleCall(messageId, { decision: 'accepted', note: onTheCard(call) });
+      const said = this.ctx.store
+        .getChat(this.chatId)
+        ?.messages.find((message) => message.id === messageId)?.content;
+      if (said?.trim()) return finish({});
+      again('reply');
+    }
+    finish({});
+  }
+
+  private async writeVideoText(
+    controller: AbortController,
+    change: string,
+  ): Promise<{ summary?: string; error?: string }> {
+    const client = llamaClient(this.ctx);
+    if (!client) {
+      return { error: 'No model server chosen yet. Add one under Connections in Settings.' };
+    }
+    try {
+      return {
+        summary: await writeText(this.ctx, client, this.chatId, {
+          change,
+          signal: controller.signal,
+          emit: this.forward,
+        }),
+      };
+    } catch (error) {
+      if (controller.signal.aborted) return {};
+      return { error: error instanceof Error ? error.message : 'The text could not be written.' };
+    } finally {
+      await client.close();
+    }
   }
 
   /** What this turn is for, from the state rather than from the transcript. */
@@ -747,11 +908,7 @@ class Runner {
    * these and the store decided the rest, from flags that had to be kept in
    * step across a network boundary.
    */
-  private async handleCall(
-    messageId: string,
-    call: ChatToolCall,
-    run: ChatRun,
-  ): Promise<boolean> {
+  private async handleCall(messageId: string, call: ChatToolCall, run: ChatRun): Promise<boolean> {
     if (this.closed) return false;
     const settings = this.ctx.store.getSettings().chat;
     const prompt = call.tool === 'build_prompt' || call.tool === 'revise_prompt';
@@ -897,7 +1054,8 @@ class Runner {
   private awaitRender(generationId: string): Promise<void> {
     if (this.closed) return Promise.resolve();
     const record = this.ctx.store.getGeneration(generationId);
-    if (record && record.status !== 'queued' && record.status !== 'running') return Promise.resolve();
+    if (record && record.status !== 'queued' && record.status !== 'running')
+      return Promise.resolve();
 
     return this.waitFor((done) => {
       const unsubscribe = this.ctx.orchestrator.onSettled((settled) => {

@@ -8,6 +8,7 @@ import type {
   ChatToolCall,
   ChatToolName,
   ChatToolSettings,
+  PlanLine,
   ProposedBlock,
   PromptBlock,
   PromptDetail,
@@ -17,7 +18,7 @@ import type {
   TasteProfile,
   ToolEagerness,
 } from '@latent/shared';
-import { samplingOverrides } from '@latent/shared';
+import { MAX_VIDEO_SECONDS, PLAN_LINES, samplingOverrides } from '@latent/shared';
 
 import { authHeaders, type ConnectionConfig } from '../comfy/connection.js';
 import { activeTaste } from '../taste.js';
@@ -597,9 +598,17 @@ export class LlamaError extends Error {
   override name = 'LlamaError';
 }
 
+/** One piece of a message: words, a picture or a sound. */
+export interface ContentPart {
+  type: string;
+  text?: string;
+  image_url?: { url: string };
+  input_audio?: { data: string; format: string };
+}
+
 interface OpenAiMessage {
   role: string;
-  content: string | { type: string; text?: string; image_url?: { url: string } }[];
+  content: string | ContentPart[];
   tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[];
   tool_call_id?: string;
 }
@@ -695,6 +704,56 @@ export function toApiMessages(
     out.push({ role: 'user', content: userContent(message.content, message.attachments) });
   }
 
+  return out;
+}
+
+/** What a turn about a video is given in place of a picture's instructions. */
+export interface VideoTurn {
+  system: string;
+  tools: unknown[];
+  /** The reference media, each after its name. */
+  media: ContentPart[];
+  /** The card, the media list and the text as they stand. */
+  state: string;
+}
+
+/**
+ * The media before the first thing said, and the state before the last.
+ *
+ * The media do not change from turn to turn, so at the front they are read once
+ * and kept. The state changes with every turn, and at the end a change to it
+ * costs nothing but itself. Both inside turns that are the user's anyway: two
+ * user turns in a row is something several templates refuse.
+ */
+export function withVideo(messages: OpenAiMessage[], video: VideoTurn): OpenAiMessage[] {
+  const out = [...messages];
+  const before = (at: number, parts: ContentPart[]) => {
+    const { content } = out[at]!;
+    const own = typeof content === 'string' ? [{ type: 'text', text: content }] : content;
+    const all = [...parts, ...own];
+    out[at] = {
+      ...out[at]!,
+      // Only words: one string, which is all a text-only template can take.
+      content: all.every((part) => part.type === 'text')
+        ? all.map((part) => part.text).join('\n\n')
+        : all,
+    };
+  };
+
+  if (out[out.length - 1]!.role === 'user') {
+    before(out.length - 1, [{ type: 'text', text: `${video.state}\n\nWhat they say now:` }]);
+  } else {
+    out.push({
+      role: 'user',
+      content: `${video.state}\n\nTheir answer is above. Go on with what they wanted.`,
+    });
+  }
+  if (video.media.length > 0) {
+    before(
+      out.findIndex((message) => message.role === 'user'),
+      video.media,
+    );
+  }
   return out;
 }
 
@@ -1137,6 +1196,36 @@ export class LlamaClient {
   }
 
   /**
+   * Whether the model can hear, as far as the server says.
+   *
+   * llama-server lists it per model in `/v1/models`, and in `/props` where it
+   * serves one model. A request with a sound in it is refused whole by a model
+   * that cannot take one, so without a yes no sound is sent.
+   */
+  async hears(): Promise<boolean> {
+    const read = async (path: string): Promise<unknown> => {
+      const response = await fetch(
+        this.url(path),
+        this.init({ signal: AbortSignal.timeout(5_000) }),
+      );
+      return response.ok ? response.json() : null;
+    };
+    try {
+      const listed = (await read('v1/models')) as {
+        data?: { id?: string; architecture?: { input_modalities?: string[] } }[];
+      } | null;
+      const entry =
+        listed?.data?.find((one) => one.id === this.settings.model) ?? listed?.data?.[0];
+      const takes = entry?.architecture?.input_modalities;
+      if (Array.isArray(takes)) return takes.includes('audio');
+      const props = (await read('props')) as { modalities?: { audio?: boolean } } | null;
+      return props?.modalities?.audio === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Stream one reply.
    *
    * An async generator rather than a callback so the route can simply forward
@@ -1166,6 +1255,8 @@ export class LlamaClient {
        * the server's prefix cache.
        */
       instruction?: string;
+      /** Set for a conversation about a video, which has instructions of its own. */
+      video?: VideoTurn;
     } = {},
   ): AsyncGenerator<ChatStreamEvent> {
     /*
@@ -1175,7 +1266,7 @@ export class LlamaClient {
      * is not the model's initiative — it is an instruction, and refusing to
      * carry it out because of a pace setting would be obtuse.
      */
-    const tools = options.force
+    const tools: readonly unknown[] = options.force
       ? TOOLS.filter((tool) => tool.function.name === options.force)
       : options.review
         ? /*
@@ -1191,22 +1282,34 @@ export class LlamaClient {
           reviewTools(options.review)
         : options.withoutTools
           ? []
-          : enabledTools(this.settings.tools);
+          : options.video
+            ? options.video.tools
+            : enabledTools(this.settings.tools);
 
-    const history = toApiMessages(
+    const { video } = options;
+    const told = toApiMessages(
       messages,
-      (this.systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT) +
-        toolPolicy(this.settings.tools) +
-        detailPolicy(this.settings.promptDetail) +
-        tastePolicy(this.taste, this.settings.taste) +
-        // Only when there is a tool that can act on it, and never on the turn
-        // that judges a picture — a review has no business rewriting a library,
-        // and the section is pure cost on a turn that cannot use it.
-        (this.settings.tools.prompt_blocks !== 'off' && tools.length > 0 && !options.review
-          ? blockLibrary(this.library)
-          : ''),
+      video
+        ? // Their own instructions and the detail setting are about pictures.
+          video.system +
+            // Its own two tools are explained there; this is about asking.
+            (this.settings.tools.ask_user === 'off'
+              ? ''
+              : toolPolicy({ ...this.settings.tools, build_prompt: 'off', prompt_blocks: 'off' })) +
+            tastePolicy(this.taste, this.settings.taste)
+        : (this.systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT) +
+            toolPolicy(this.settings.tools) +
+            detailPolicy(this.settings.promptDetail) +
+            tastePolicy(this.taste, this.settings.taste) +
+            // Only when there is a tool that can act on it, and never on the turn
+            // that judges a picture — a review has no business rewriting a library,
+            // and the section is pure cost on a turn that cannot use it.
+            (this.settings.tools.prompt_blocks !== 'off' && tools.length > 0 && !options.review
+              ? blockLibrary(this.library)
+              : ''),
       options.pictures,
     );
+    const history = video ? withVideo(told, video) : told;
     // A forced call needs a turn of its own to answer; see the comment there.
     const conversation = options.force
       ? withForcedInstruction(history, options.force, options.instruction)
@@ -1290,8 +1393,13 @@ export class LlamaClient {
    */
   async complete(
     system: string,
-    user: string,
-    options: { signal?: AbortSignal; maxTokens?: number } = {},
+    user: string | ContentPart[],
+    options: {
+      signal?: AbortSignal;
+      maxTokens?: number;
+      /** What arrives, as it does, for somebody watching. */
+      emit?: (event: ChatStreamEvent) => void;
+    } = {},
   ): Promise<string> {
     const body = {
       ...(this.settings.model ? { model: this.settings.model } : {}),
@@ -1334,6 +1442,7 @@ export class LlamaClient {
 
     let answer = '';
     for await (const event of readStream(response.body, this.settings.thinking)) {
+      options.emit?.(event);
       if (event.type === 'content') answer += event.text;
       if (event.type === 'error') throw new LlamaError(event.message);
     }
@@ -1597,6 +1706,37 @@ export function parseCall(call: PartialCall): ChatToolCall | null {
         : {}),
       reason: typeof args.reason === 'string' ? args.reason : '',
       ...(Number.isFinite(score) ? { score: Math.max(0, Math.min(10, score)) } : {}),
+    };
+  }
+
+  if (call.name === 'write_text') {
+    const change = typeof args.change === 'string' ? args.change.trim() : '';
+    return { callId, tool: 'write_text', ...(change ? { change } : {}) };
+  }
+
+  if (call.name === 'update_plan') {
+    const read: Partial<Record<PlanLine, string>> = {};
+    for (const { key } of PLAN_LINES) {
+      const value = args[key];
+      if (typeof value === 'string' && value.trim() !== '') read[key] = value.trim();
+    }
+    // "20 seconds" as often as 20.
+    const seconds = Number.parseFloat(String(args.seconds ?? ''));
+    const media = (Array.isArray(args.media) ? args.media : [])
+      .map((entry) => (entry ?? {}) as { name?: unknown; use?: unknown })
+      .filter((entry) => typeof entry.name === 'string' && typeof entry.use === 'string')
+      .map((entry) => ({
+        name: (entry.name as string).replace(/[<>]/g, '').trim(),
+        use: (entry.use as string).trim(),
+      }))
+      .filter((entry) => entry.name !== '' && entry.use !== '');
+    if (Object.keys(read).length === 0 && !(seconds > 0) && media.length === 0) return null;
+    return {
+      callId,
+      tool: 'update_plan',
+      ...read,
+      ...(seconds > 0 ? { seconds: Math.min(seconds, MAX_VIDEO_SECONDS) } : {}),
+      ...(media.length > 0 ? { media } : {}),
     };
   }
 

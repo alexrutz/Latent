@@ -183,6 +183,9 @@ class TestTheShape(unittest.TestCase):
         # Added later, so last: a saved workflow keeps its values in place.
         self.assertEqual(list(inputs)[-1], "overlap")
         self.assertEqual(inputs["overlap"][1]["default"], 39)
+        # Optional, so a workflow saved before it existed is not refused.
+        self.assertEqual(list(ReferencePromptWriter.INPUT_TYPES()["optional"])[-1],
+                         "finished_text")
         # Latent draws a new `seed` for every picture; this one is not that.
         self.assertNotIn("seed", inputs)
 
@@ -246,6 +249,21 @@ class TestWriting(WriterTestCase):
         self.assertIn("a fox", chat.call_args.args[2])
         self.assertIn("The video is 8.0 seconds long.", chat.call_args.args[2])
         self.assertNotIn("Segment", chat.call_args.args[2])
+
+    def test_a_finished_text_is_used_as_it_is(self):
+        # The answer to a question nobody must ask: the text wins over it.
+        out, chat = self.run_node("Not this.", duration=20, segments=2, finished_text=self.TWO)
+        chat.assert_not_called()
+        self.assertEqual((out["prompt_1"], out["prompt_2"]), (self.FIRST, self.SECOND))
+        self.assertEqual((out["full_text"], out["thinking"]), (self.TWO, ""))
+        out, chat = self.run_node("Not this.", finished_text=" A fox runs. ")
+        chat.assert_not_called()
+        self.assertEqual((out["prompt_1"], out["prompt_2"]), ("A fox runs.", ""))
+
+    def test_a_finished_text_for_another_number_of_segments_says_so(self):
+        for segments, lacks in ((3, "does not have segment 3"), (1, "only as many segments")):
+            with self.subTest(segments), self.assertRaisesRegex(ValueError, lacks):
+                self.run_node("", segments=segments, finished_text=self.TWO)
 
     def test_several_segments_are_one_question_with_the_dividers_in_it(self):
         out, chat = self.run_node(self.TWO, duration=20, segments=2)

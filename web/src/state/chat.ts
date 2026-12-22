@@ -4,10 +4,12 @@ import type {
   ChatAttachment,
   ChatConversationDetail,
   ChatEvent,
+  ChatKind,
   ChatMessage,
   ChatRun,
   ChatToolCall,
   ProposedBlock,
+  VideoChat,
 } from '@latent/shared';
 import { IDLE_RUN } from '@latent/shared';
 
@@ -38,6 +40,14 @@ import { api } from '../api/client';
 
 const LAST_CHAT_KEY = 'latent.lastChatId';
 const DRAFT_KEY = 'latent.chatDraft';
+
+/** The names of media nobody has spoken about yet, which are a message in themselves. */
+export function freshMedia(chat: ChatConversationDetail | null): string {
+  return (chat?.video?.media ?? [])
+    .filter((one) => one.fresh)
+    .map((one) => one.name)
+    .join(', ');
+}
 
 /** What has arrived of a reply so far. */
 export interface Streaming {
@@ -86,11 +96,19 @@ interface ChatStore {
 
   open: () => Promise<void>;
   openChat: (id: string) => Promise<void>;
-  startNew: () => Promise<void>;
+  /** One more of the kind that is open, unless told otherwise. */
+  startNew: (kind?: ChatKind) => Promise<void>;
+  /** Make an empty conversation one about a video, or about a picture again. */
+  setKind: (kind: ChatKind) => Promise<void>;
   refresh: () => Promise<void>;
 
   send: () => Promise<void>;
-  askForPrompt: (options?: { fresh?: boolean; instant?: boolean }) => Promise<void>;
+  askForPrompt: (options?: {
+    fresh?: boolean;
+    instant?: boolean;
+    /** For a video: what to change in its text. */
+    change?: string;
+  }) => Promise<void>;
   startWander: () => Promise<void>;
   stopWander: () => Promise<void>;
   /** The ∞ switch. Writes the setting and engages on whatever is waiting. */
@@ -116,6 +134,18 @@ interface ChatStore {
    * the full wait on every picture.
    */
   follow: () => () => void;
+
+  /*
+   * A conversation about a video. Each change is made on the server, which
+   * answers with everything as it then stands.
+   */
+  changeVideo: (change: (chatId: string) => Promise<VideoChat>) => Promise<void>;
+  addMedia: (reference: string) => Promise<void>;
+  /** Up to ComfyUI's input folder, then into the conversation. */
+  uploadMedia: (files: File[]) => Promise<void>;
+  /** How many files are still on their way up. */
+  uploading: number;
+  generateVideo: () => Promise<void>;
 
   minimizeCall: () => void;
   restoreCall: () => void;
@@ -280,6 +310,7 @@ export const useChatStore = create<ChatStore>((set, get) => {
     pendingCall: null,
     draft: localStorage.getItem(DRAFT_KEY) ?? '',
     attachments: [],
+    uploading: 0,
     error: null,
     loading: false,
     callMinimized: false,
@@ -319,10 +350,70 @@ export const useChatStore = create<ChatStore>((set, get) => {
       await load(id);
     },
 
-    startNew: async () => {
-      const made = await api.createChat();
+    startNew: async (kind) => {
+      const made = await api.createChat(kind ?? get().chat?.kind);
       set({ streaming: null, pendingCall: null, error: null });
       await load(made.id);
+    },
+
+    setKind: async (kind) => {
+      const chat = get().chat;
+      if (!chat || chat.kind === kind) return;
+      try {
+        await api.setChatKind(chat.id, kind);
+        set({ attachments: [] });
+        await load(chat.id);
+      } catch (cause) {
+        set({ error: cause instanceof Error ? cause.message : 'Could not change that' });
+      }
+    },
+
+    changeVideo: async (change) => {
+      const chat = get().chat;
+      if (!chat) return;
+      try {
+        const video = await change(chat.id);
+        set((state) =>
+          state.chat?.id === chat.id ? { chat: { ...state.chat, video }, error: null } : {},
+        );
+      } catch (cause) {
+        set({ error: cause instanceof Error ? cause.message : 'Could not change that' });
+      }
+    },
+
+    addMedia: (reference) => get().changeVideo((id) => api.addMedia(id, reference)),
+
+    uploadMedia: async (files) => {
+      const chat = get().chat;
+      if (!chat) return;
+      const wrong: string[] = [];
+      set((state) => ({ uploading: state.uploading + files.length, error: null }));
+      // One after another, so that they are named in the order they were chosen.
+      for (const file of files) {
+        try {
+          const { name, subfolder } = await api.upload(file);
+          const reference = `input/${subfolder ? `${subfolder}/` : ''}${name}`;
+          const video = await api.addMedia(chat.id, reference);
+          set((state) => (state.chat?.id === chat.id ? { chat: { ...state.chat, video } } : {}));
+        } catch (cause) {
+          wrong.push(`${file.name}: ${cause instanceof Error ? cause.message : 'failed'}`);
+        } finally {
+          set((state) => ({ uploading: state.uploading - 1 }));
+        }
+      }
+      if (wrong.length > 0) set({ error: wrong.join('\n') });
+    },
+
+    generateVideo: async () => {
+      const chat = get().chat;
+      if (!chat) return;
+      set({ error: null });
+      try {
+        await api.generateVideo(chat.id);
+        await get().refresh();
+      } catch (cause) {
+        set({ error: cause instanceof Error ? cause.message : 'Could not queue that' });
+      }
     },
 
     /**
@@ -360,7 +451,8 @@ export const useChatStore = create<ChatStore>((set, get) => {
     send: async () => {
       const { chat, draft, attachments } = get();
       const content = draft.trim();
-      if (!chat || (content === '' && attachments.length === 0)) return;
+      const added = freshMedia(chat);
+      if (!chat || (content === '' && attachments.length === 0 && added === '')) return;
       /*
        * Not while a picture is still being shrunk. It was sent as it stood —
        * an empty image — and the shrinking, finishing after, had nothing left
@@ -383,7 +475,7 @@ export const useChatStore = create<ChatStore>((set, get) => {
       const provisional: ChatMessage = {
         id: `pending-${Date.now()}`,
         role: 'user',
-        content,
+        content: content || added,
         ...(attachments.length > 0 ? { attachments } : {}),
         createdAt: Date.now(),
       };

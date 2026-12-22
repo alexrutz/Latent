@@ -1532,6 +1532,42 @@ what makes it work, or for a prompt that would produce something like it.
 Images are downscaled to 1024px in the browser before they are sent, because a
 12-megapixel phone photo is minutes of prefill for no gain.
 
+### Working out a video
+
+A new chat asks what it is for: **Picture** or **Video**. A chat about a video
+works towards a long text for [comfyllama's Prompt Writer](comfyllama/README.md#writing-the-prompts-too),
+together with you and with your own media in front of the model.
+
+1. **＋ adds media**: pictures, clips and sounds from the phone or from any of
+   ComfyUI's folders, the output folder included. Each gets a name, "Picture 1"
+   or "Video 1", and you and the model both use it. The model sees pictures as
+   they are and six frames of each clip. Sounds go to a model that can hear, and
+   by name to one that cannot. Names are never given twice; H3's own numbers are
+   put into the text when a run starts.
+2. **The card** at the top has six lines: what happens, people, place, camera,
+   sound and length, and beside each medium what it is for. The talk goes
+   wherever you like. The model puts what is decided on the card and asks about
+   what is still open. Tap a line to write it yourself; it is marked as yours and
+   the model leaves it alone unless you ask for a change. Up to 15 seconds is one
+   segment, and a longer video gets as many as it needs; both numbers are yours
+   to set.
+3. **✦ has the text written** from the card, or say so in the chat. It is written
+   with the Prompt Writer's own instructions, the ones in your workflow if you
+   changed them. Read it and correct it in place under *Read*. Ask for something
+   different in the chat, "let her hesitate before she opens the door", and only
+   the sentences it concerns are written again. *Read* has a box for that too,
+   which goes straight to the text; use it when a small model only talks about the
+   change. It also shows what the last change did and takes it back.
+4. **Generate** sends media, length, segments and text to a workflow with a
+   Prompt Writer in it. The node uses the text as it is and asks no model again.
+   Everything else, such as the size, is as that workflow was last run, and its
+   form stays as you left it. The result appears in the chat.
+
+This needs a comfyllama that has the Prompt Writer's `finished_text`; Latent says
+so when the one on the ComfyUI machine is too old. The model server and ComfyUI
+share the graphics card as they do for the node, so the text is written before
+the run rather than during it.
+
 ### Tools are dialogs, not actions
 
 The model does not get to do things to your installation quietly. When it wants
@@ -3278,6 +3314,7 @@ deadline — twenty seconds — and it is skipped outright when nobody is watchi
 | `server/src/chat/engine.ts` | The loop: one runner per conversation, a persisted state machine, and the event bus clients subscribe to |
 | `server/src/chat/turn.ts` | One turn — what it is for, what it carries, what it stores. No HTTP in it |
 | `server/src/chat/queue.ts` | Queueing an accepted prompt, in the same act that records the decision |
+| `server/src/chat/video.ts` | A conversation about a video: what the model is told, its media, the card, writing and changing the text, and the run |
 | `server/src/chat/blocks.ts` | The block library as the model sees it, and how a proposal is matched back to it |
 | `server/src/routes/chat.ts` | The intents, and the event stream. Nothing else |
 | `web/src/state/chat.ts` | A view: the transcript, what the server says is happening, and the half-written message |

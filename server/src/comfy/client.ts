@@ -6,6 +6,7 @@ import type {
   DuplicateScanRequest,
   DuplicateScanStatus,
   HistoryResponse,
+  MediaKind,
   ObjectInfo,
   PromptResponse,
   QueueResponse,
@@ -31,6 +32,28 @@ export class ComfyError extends Error {
 export interface ViewParams extends ComfyImageRef {
   /** e.g. `webp;70` — a server-side resized thumbnail on builds that support it. */
   preview?: string;
+}
+
+/** A reference as comfyllama shows it to a chat. */
+export interface ChatLook {
+  kind: MediaKind;
+  seconds: number | null;
+  hasSound: boolean;
+  /** `data:` addresses: the picture, or frames of the clip in order. */
+  pictures: string[];
+  /** The sound as a base64 WAV, when it was asked for. */
+  sound?: string;
+}
+
+/** The Prompt Writer's own instructions for one video. */
+export interface ChatWriter {
+  system: string;
+  facts: string;
+  segments: number;
+  seconds: number;
+  about: string;
+  /** What a text that was sent along lacks: "segment 3", "the shared part". */
+  missing: string[];
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -460,6 +483,26 @@ export class ComfyClient {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** What is in a reference, small enough for a language model to be shown. */
+  chatLook(query: {
+    reference: string;
+    frames?: number;
+    size?: number;
+    sound?: string;
+  }): Promise<ChatLook> {
+    // Reading a long clip off a slow disk takes longer than a listing does.
+    return this.json('/comfyllama/chat/look', { query, signal: AbortSignal.timeout(60_000) });
+  }
+
+  /** How the Prompt Writer would ask for a video's text, and what one lacks. */
+  chatWriter(body: Record<string, unknown>): Promise<ChatWriter> {
+    return this.json('/comfyllama/chat/writer', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
   }
 
   /** True when the server answered a cheap request. Used for the status pill. */

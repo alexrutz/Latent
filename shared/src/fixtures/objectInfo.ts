@@ -998,7 +998,10 @@ export const objectInfoFixture: ObjectInfo = {
         password: ['STRING', { default: '' }],
         overlap: ['INT', { default: 39, min: 0, max: 345 }],
       },
-      optional: { server: ['LLAMA_SERVER', {}] },
+      optional: {
+        server: ['LLAMA_SERVER', {}],
+        finished_text: ['STRING', { default: '', multiline: true }],
+      },
     },
   },
   /** ComfyUI's Custom Combo, whose choices are typed on the node and not declared here. */
