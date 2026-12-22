@@ -77,6 +77,18 @@ class TestTiming(unittest.TestCase):
                 # Half a step of the frame grid for every segment.
                 self.assertLessEqual(abs(timing.seconds - duration), segments * 8.5 / 24 + 0.01)
 
+    def test_segments_joined_end_to_end_share_nothing(self):
+        self.assertEqual(take_frames(3, 311, 0), 933)
+        timing = plan_timing(40, 3, 0)
+        self.assertEqual(timing.window, 328)
+        self.assertAlmostEqual(timing.seconds, 3 * 328 / 24)
+        # One segment has no neighbour to share anything with.
+        self.assertEqual(plan_timing(10, 1, 0).window, plan_timing(10, 1, 39).window)
+
+    def test_an_overlap_longer_than_a_segment_still_leaves_some_of_it(self):
+        self.assertEqual(take_frames(2, 56, 345), 56 + 17)
+        self.assertLess(plan_timing(20, 2, 345).window, 480)
+
     def test_forty_seconds_in_three(self):
         timing = plan_timing(40, 3)
         self.assertEqual((timing.count, timing.window), (3, 345))
@@ -110,6 +122,9 @@ class TestTheShape(unittest.TestCase):
         self.assertEqual(inputs["audio_3"][1]["comfyllama_browse"], "audio")
         self.assertIn("use_audio_3", inputs)
         self.assertEqual(inputs["max_tokens"][1]["default"], 32768)
+        # Added later, so last: a saved workflow keeps its values in place.
+        self.assertEqual(list(inputs)[-1], "overlap")
+        self.assertEqual(inputs["overlap"][1]["default"], 39)
         # Latent draws a new `seed` for every picture; this one is not that.
         self.assertNotIn("seed", inputs)
 
@@ -163,6 +178,11 @@ class TestWriting(WriterTestCase):
         self.assertIn(f"{divider(1)}\n{divider(2)}\n", system)
         self.assertNotIn(divider(3), system)
         self.assertIn("2 segments of 10.8 seconds", question)
+
+    def test_the_overlap_changes_the_timing_and_what_the_llm_is_told(self):
+        out, chat = self.run_node(self.TWO, duration=20, segments=2, overlap=0)
+        self.assertEqual(out["segment_length"], 243)
+        self.assertIn("2 segments of 10.1 seconds", chat.call_args.args[2])
 
     def test_a_missing_segment_is_asked_for_once_more(self):
         out, chat = self.run_node(f"{divider(1)}\nOne.", self.TWO, segments=2, llm_seed=5)

@@ -102,24 +102,32 @@ def split_segments(text: str, count: int) -> List[str]:
 
 # --- how long ----------------------------------------------------------------
 
-def take_frames(count: int, window: int) -> int:
+#: The frames neighbouring segments share in the long-video workflow.
+DEFAULT_OVERLAP = 39
+
+
+def take_frames(count: int, window: int, overlap: int = DEFAULT_OVERLAP) -> int:
     """How many frames `count` segments of `window` frames come out as.
 
-    The long-video workflow's own sums: neighbouring segments share 39 frames
-    (fewer for very short ones), and the shared frames are counted once.
+    Frames two segments share are counted once. A segment too short for the
+    overlap shares less, always leaving 17 frames of its own, and at 39 the
+    one exception the long-video workflow makes is made here too, so that the
+    sums agree with it. An overlap of 0 is segments simply joined.
     """
     if count <= 1:
         return window
-    window = max(22, window)
     extra = count - 1
-    overlap = 22 if window == 56 and extra == 3 else min(39, window - 17)
-    return window + extra * (window - overlap)
+    shared = max(0, min(int(overlap), window - 17))
+    if overlap == DEFAULT_OVERLAP and window == 56 and extra == 3:
+        shared = 22
+    return window + extra * (window - shared)
 
 
 class Timing(NamedTuple):
     count: int
     window: int
     """Frames in one segment."""
+    overlap: int = DEFAULT_OVERLAP
 
     @property
     def segment_seconds(self) -> float:
@@ -127,7 +135,7 @@ class Timing(NamedTuple):
 
     @property
     def seconds(self) -> float:
-        return take_frames(self.count, self.window) / TARGET_FPS
+        return take_frames(self.count, self.window, self.overlap) / TARGET_FPS
 
     @property
     def too_long(self) -> bool:
@@ -143,16 +151,19 @@ class Timing(NamedTuple):
         return text
 
 
-def plan_timing(duration: float, segments: int) -> Timing:
+def plan_timing(duration: float, segments: int,
+                overlap: int = DEFAULT_OVERLAP) -> Timing:
     """The segment length whose whole video comes closest to `duration`.
 
     H3 makes videos of 5 frames plus a multiple of 17, so the whole lands near
     the duration rather than on it.
     """
     count = max(1, min(MAX_SEGMENTS, int(segments)))
+    overlap = max(0, int(overlap))
     target = max(0.0, float(duration)) * TARGET_FPS
     windows = range(5 if count == 1 else 22, max(40, int(target) + 40), 17)
-    return Timing(count, min(windows, key=lambda w: abs(take_frames(count, w) - target)))
+    window = min(windows, key=lambda w: abs(take_frames(count, w, overlap) - target))
+    return Timing(count, window, overlap)
 
 
 # --- where the size comes from -----------------------------------------------
@@ -249,8 +260,8 @@ class ReferencePromptWriter:
                     "default": 10.0, "min": 1.0, "max": 60.0, "step": 0.5,
                     "tooltip": "How long the whole video should be, in seconds. "
                                "The node works out how long each segment has to "
-                               "be, counting the 1.6 s neighbouring segments "
-                               "share. The result lands within a second or so, "
+                               "be, counting the frames neighbouring segments "
+                               "share ('overlap'). The result lands within a second or so, "
                                "because H3 only makes certain lengths.",
                 }),
                 "segments": ("INT", {
@@ -343,6 +354,16 @@ class ReferencePromptWriter:
                 }),
                 "username": ("STRING", {"default": ""}),
                 "password": ("STRING", {"default": ""}),
+                # New settings go here, at the end: ComfyUI saves values by
+                # position, and one in the middle would shift every later one.
+                "overlap": ("INT", {
+                    "default": DEFAULT_OVERLAP, "min": 0, "max": 345,
+                    "tooltip": "Frames two neighbouring segments share, at 24 a "
+                               "second. 39 is what the long-video workflow uses. "
+                               "Set 0 when the segments are simply joined end to "
+                               "end. Only for working out the timing: the "
+                               "blending is the workflow's own.",
+                }),
             },
             "optional": {
                 "server": ("LLAMA_SERVER", {
@@ -386,8 +407,8 @@ class ReferencePromptWriter:
         return MiniMaxH3ReferencePicker.VALIDATE_INPUTS(**_picker_values(kwargs))
 
     def write(self, prompt: str = "", duration: float = 10.0, segments: int = 1,
-              unique_id: Any = None, **kwargs):
-        timing = plan_timing(duration, segments)
+              overlap: int = DEFAULT_OVERLAP, unique_id: Any = None, **kwargs):
+        timing = plan_timing(duration, segments, overlap)
         _tell(unique_id, timing.describe())
 
         *media, references = MiniMaxH3ReferencePicker().pick(**{

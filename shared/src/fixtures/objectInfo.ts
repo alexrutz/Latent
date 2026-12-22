@@ -993,6 +993,7 @@ export const objectInfoFixture: ObjectInfo = {
         api_key: ['STRING', { default: '' }],
         username: ['STRING', { default: '' }],
         password: ['STRING', { default: '' }],
+        overlap: ['INT', { default: 39, min: 0, max: 345 }],
       },
       optional: { server: ['LLAMA_SERVER', {}] },
     },

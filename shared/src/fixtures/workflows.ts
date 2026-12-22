@@ -717,6 +717,7 @@ export const referencePromptWriter: ApiWorkflow = {
       api_key: '',
       username: '',
       password: '',
+      overlap: 39,
     },
   },
   '2': {

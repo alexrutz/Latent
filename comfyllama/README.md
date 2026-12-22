@@ -282,9 +282,11 @@ node cuts the text there. If a segment is missing it asks once more, then stops
 with an error: a long-video workflow reads a blank prompt as "the same as
 segment 1", and would not say so.
 
-**The timing.** In the long-video workflows neighbouring segments share 39
-frames, about 1.6 seconds, and the node counts that in: 40 seconds in three
-segments is 14.4 seconds each. H3 only makes certain lengths, so the video
+**The timing.** `overlap` is how many frames neighbouring segments share. It is
+39 by default, about 1.6 seconds, as in the long-video workflow, and the node
+counts that in: 40 seconds in three segments is 14.4 seconds each. Set it to 0
+for a workflow that joins its segments end to end. It only changes the sums;
+the blending itself is done by the workflow. H3 only makes certain lengths, so the video
 lands within a second or so of the duration. The result is shown on the node,
 with a warning when a segment comes out longer than the 15 seconds H3 is made
 for.
