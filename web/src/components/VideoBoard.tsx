@@ -513,7 +513,7 @@ function TextSheet({ video, onClose }: { video: VideoChat; onClose: () => void }
             aria-label="What should be different?"
             value={wish}
             rows={2}
-            placeholder="What should be different? Only the sentences it concerns are written again."
+            placeholder="What should be different?"
             onChange={(event) => setWish(event.target.value)}
             className="min-w-0 flex-1 resize-none rounded-xl border border-line bg-surface px-3 py-2 text-sm leading-relaxed focus:border-accent focus:outline-none"
           />
