@@ -86,7 +86,14 @@ describe('wiping all generated media', () => {
     });
 
     // `b` keeps its favourite, so only `a` went whole; the failed run had nothing.
-    expect(result).toEqual({ runs: 1, pictures: 3, empty: 1, comfyFiles: 3, favorites: 0 });
+    expect(result).toEqual({
+      runs: 1,
+      pictures: 3,
+      empty: 1,
+      imported: 0,
+      comfyFiles: 3,
+      favorites: 0,
+    });
     expect(store.getGeneration('a')).toBeNull();
     expect(store.getGeneration('broken')).toBeNull();
     // The favourite's run keeps the favourite, and only it.
@@ -155,9 +162,55 @@ describe('wiping all generated media', () => {
       subfolder: '',
       modifiedAt: 1,
     });
-    expect(wipeSummary(store, output).runs).toBe(0);
+    expect(wipeSummary(store, output)).toMatchObject({ runs: 0, pictures: 0, imported: 1 });
     await wipeMedia(store, archive, output, { keepFavorites: false, comfyFiles: true });
     expect(store.getGeneration('imported')).not.toBeNull();
+  });
+
+  it('takes the imported copies when asked, not the files they came from', async () => {
+    const { store, output, archive, forgotten, run } = setUp();
+    run('made', 'completed', ['made.png']);
+    const imported = ['holiday', 'keeper'].map((name) => {
+      // Imported from ComfyUI's own output folder, where the original still is.
+      writeFileSync(join(output, `${name}.png`), 'original');
+      return store.insertImportedImage({
+        generationId: name,
+        promptId: `import:${name}.png`,
+        title: name,
+        filename: `${name}.png`,
+        subfolder: '',
+        modifiedAt: 1,
+      });
+    });
+    store.insertFavorite({
+      id: 'fav',
+      imageId: imported[1]!,
+      generationId: 'keeper',
+      workflowId: null,
+      title: 'keeper',
+      note: null,
+      values: {},
+      image: store.getGeneration('keeper')!.images[0]!,
+    });
+
+    const result = await wipeMedia(store, archive, output, {
+      keepFavorites: true,
+      comfyFiles: true,
+      imported: true,
+    });
+    expect(result).toEqual({
+      runs: 1,
+      pictures: 1,
+      empty: 0,
+      imported: 1,
+      comfyFiles: 1,
+      favorites: 0,
+    });
+    expect(store.getGeneration('holiday')).toBeNull();
+    expect(forgotten).toContain(imported[0]);
+    expect(existsSync(join(output, 'holiday.png'))).toBe(true);
+    // A favourite is kept, imported or not.
+    expect(store.getGeneration('keeper')).not.toBeNull();
   });
 });
 

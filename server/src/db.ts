@@ -1708,10 +1708,9 @@ export class Store {
   /** What a workflow can be read again from: its file, or its uploaded copy. */
   getWorkflowSource(id: string): { path: string | null; json: unknown } | null {
     const row = this.db
-      .prepare<
-        [string],
-        Pick<WorkflowRow, 'source_path' | 'source_json'>
-      >('SELECT source_path, source_json FROM workflows WHERE id = ?')
+      .prepare<[string], Pick<WorkflowRow, 'source_path' | 'source_json'>>(
+        'SELECT source_path, source_json FROM workflows WHERE id = ?',
+      )
       .get(id);
     if (!row) return null;
     return {
@@ -2099,13 +2098,14 @@ export class Store {
    * Every run a full wipe takes: what this app generated, studies included,
    * that is no longer queued or rendering. An imported folder is somebody's
    * library rather than something made here, and a run in flight is left to
-   * finish rather than pulled out from under ComfyUI.
+   * finish rather than pulled out from under ComfyUI. `imports` is the other
+   * half: that library, for whoever asks for it to go as well.
    */
-  listWipeable(): GenerationRecord[] {
+  listWipeable(imports = false): GenerationRecord[] {
     const rows = this.db
       .prepare<[], GenerationRow>(
         `SELECT * FROM generations
-          WHERE source <> 'import' AND status NOT IN ('queued', 'running')
+          WHERE source ${imports ? '=' : '<>'} 'import' AND status NOT IN ('queued', 'running')
           ORDER BY created_at ASC`,
       )
       .all();

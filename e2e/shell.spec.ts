@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request as apiRequest, type Page } from '@playwright/test';
@@ -279,8 +279,8 @@ test.describe('Latent on a phone', () => {
       .toBeGreaterThan(0);
 
     await open(page, '/settings?in=pictures');
-    await page.getByRole('button', { name: 'Delete all generated media…' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Delete all generated media' });
+    await page.getByRole('button', { name: 'Delete all media…' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Delete all media' });
     await expect(sheet.getByText(/from 1 run\b/)).toBeVisible();
     await expect(sheet.getByRole('switch', { name: 'Keep favourites' })).toHaveAttribute(
       'aria-checked',
@@ -301,6 +301,47 @@ test.describe('Latent on a phone', () => {
       async (ctx) => ((await (await ctx.get('/api/gallery')).json()) as { items: unknown[] }).items,
     );
     expect(left).toHaveLength(0);
+  });
+
+  /*
+   * Imported pictures were left alone with no way to include them, and with
+   * nothing else in the gallery the button said there was nothing to delete.
+   */
+  test('deletes imported pictures too when told to, and not their files', async ({ page }) => {
+    await resetState();
+    const folder = mkdtempSync(join(tmpdir(), 'latent-import-'));
+    const original = join(folder, 'holiday.png');
+    writeFileSync(original, renderPlaceholder(64, 64, 'holiday'));
+    const listed = () =>
+      withApi(
+        async (ctx) =>
+          ((await (await ctx.get('/api/gallery')).json()) as { items: unknown[] }).items.length,
+      );
+    try {
+      await withApi(async (ctx) => {
+        // Stopped runs of earlier tests: not in the gallery, but there to delete.
+        await ctx.post('/api/media/wipe', { data: { password: PASSWORD, imported: true } });
+        await ctx.patch('/api/settings', { data: { importRoot: folder } });
+        await ctx.post('/api/import', { data: { paths: ['holiday.png'] } });
+      });
+      expect(await listed()).toBe(1);
+
+      await open(page, '/settings?in=pictures');
+      await page.getByRole('button', { name: 'Delete all media…' }).click();
+      const sheet = page.getByRole('dialog', { name: 'Delete all media' });
+      await sheet.getByLabel('Password').fill(PASSWORD);
+      await expect(sheet.getByText('Nothing that was generated here is left.')).toBeVisible();
+      await expect(sheet.getByRole('button', { name: 'Nothing to delete' })).toBeDisabled();
+      await sheet.getByRole('switch', { name: 'Also delete imported pictures' }).click();
+      await page.screenshot({ path: 'test-results/141-wipe-imported.png' });
+      await sheet.getByRole('button', { name: 'Delete everything' }).click();
+      await expect(page.getByText('Deleted 1 imported picture.')).toBeVisible();
+      expect(await listed()).toBe(0);
+      expect(existsSync(original)).toBe(true);
+    } finally {
+      await withApi((ctx) => ctx.patch('/api/settings', { data: { importRoot: null } }));
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   test('queues a batch and can clear it', async ({ page }) => {
@@ -2197,7 +2238,7 @@ test.describe('designs', () => {
       await expect(blur).toHaveAttribute('aria-checked', 'false');
 
       // A button is still a button with its name, under every library.
-      await expect(page.getByRole('button', { name: 'Delete all generated media…' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Delete all media…' })).toBeVisible();
 
       if (process.env.LATENT_DESIGN_SHOTS) {
         await page.screenshot({ path: `${process.env.LATENT_DESIGN_SHOTS}/${design.value}.png` });

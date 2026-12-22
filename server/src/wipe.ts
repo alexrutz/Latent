@@ -13,16 +13,19 @@ import type { Store } from './db.js';
  * What the gallery's Delete does for one run, done for all of them: the
  * record, the copy kept on this machine and its thumbnail — and, where
  * ComfyUI runs on this machine and its folder is known, the file ComfyUI
- * wrote. Studies' shots and failed runs go too. Not touched: imported folders,
- * which are a library rather than something made here; runs still queued or
- * rendering; and, unless asked, favourites — the pictures somebody chose to
- * keep. A run with a favourite in it keeps that picture and loses the rest.
+ * wrote. Studies' shots and failed runs go too. Not touched: runs still queued
+ * or rendering. Only when asked: imported folders, which are a library rather
+ * than something made here, and of which only Latent's copies go, never the
+ * folder's own files; and favourites — the pictures somebody chose to keep. A
+ * run with a favourite in it keeps that picture and loses the rest.
  */
 
 export interface WipeOptions {
   keepFavorites: boolean;
   /** Also delete the files in ComfyUI's output folder. Only where it is reachable. */
   comfyFiles: boolean;
+  /** Also delete what was imported from folders: the copies, not the folders. */
+  imported?: boolean;
 }
 
 /** What a wipe would take, for the question asked before it. */
@@ -33,6 +36,7 @@ export function wipeSummary(store: Store, comfyOutput: string | null): WipeSumma
     runs: withMedia.length,
     pictures: withMedia.reduce((total, run) => total + run.images.length, 0),
     empty: runs.length - withMedia.length,
+    imported: store.listWipeable(true).reduce((total, run) => total + run.images.length, 0),
     favorites: store.listFavorites().length,
     comfyOutput,
   };
@@ -45,9 +49,20 @@ export async function wipeMedia(
   options: WipeOptions,
 ): Promise<WipeResult> {
   const kept = options.keepFavorites ? store.favoriteImageIds() : new Set<number>();
-  const result: WipeResult = { runs: 0, pictures: 0, empty: 0, comfyFiles: 0, favorites: 0 };
+  const result: WipeResult = {
+    runs: 0,
+    pictures: 0,
+    empty: 0,
+    imported: 0,
+    comfyFiles: 0,
+    favorites: 0,
+  };
 
-  for (const run of store.listWipeable()) {
+  const generated = store.listWipeable().map((run) => ({ run, imported: false }));
+  const library = options.imported
+    ? store.listWipeable(true).map((run) => ({ run, imported: true }))
+    : [];
+  for (const { run, imported } of [...generated, ...library]) {
     let left = 0;
     for (const image of run.images) {
       const row = store.findImage(image, run.id);
@@ -62,10 +77,12 @@ export async function wipeMedia(
         }
       }
       if (row) store.deleteImage(row.id);
-      result.pictures += 1;
+      if (imported) result.imported += 1;
+      else result.pictures += 1;
     }
     if (left === 0) {
       store.deleteGeneration(run.id);
+      if (imported) continue;
       if (run.images.length > 0) result.runs += 1;
       else result.empty += 1;
     }

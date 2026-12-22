@@ -2666,6 +2666,8 @@ export interface WipeSummary {
   pictures: number;
   /** Failed and stopped runs that produced nothing, which go too. */
   empty: number;
+  /** Pictures, clips and sounds imported from a folder: taken only when asked. */
+  imported: number;
   favorites: number;
   /** Where ComfyUI's own files would be deleted from, or null where they cannot be. */
   comfyOutput: string | null;
@@ -2676,6 +2678,8 @@ export interface WipeRequest {
   keepFavorites: boolean;
   /** Also delete the files in ComfyUI's output folder. */
   comfyFiles: boolean;
+  /** Also delete the copies made of imported folders. The folders stay. */
+  imported?: boolean;
 }
 
 export interface WipeResult {
@@ -2684,6 +2688,8 @@ export interface WipeResult {
   pictures: number;
   /** Failed and stopped runs that had produced nothing. */
   empty: number;
+  /** Imported pictures, clips and sounds, now gone. */
+  imported: number;
   /** Files removed from ComfyUI's output folder. */
   comfyFiles: number;
   favorites: number;

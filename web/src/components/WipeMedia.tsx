@@ -8,7 +8,8 @@ import { Toggle } from './ParamControl';
 import { Button, ErrorNote, Sheet } from './ui';
 
 /**
- * Deleting everything Latent has generated, in one go.
+ * Deleting everything in the gallery, in one go: what Latent has generated and,
+ * when asked, what was imported from folders.
  *
  * Behind its own sheet and the password, because it cannot be undone: it says
  * how much it is about to take before it takes it, and what it leaves alone.
@@ -30,10 +31,10 @@ export function WipeMedia() {
           setOpen(true);
         }}
       >
-        Delete all generated media…
+        Delete all media…
       </Button>
       {done && <p className="text-xs text-muted">{describe(done)}</p>}
-      <Sheet open={open} onClose={() => setOpen(false)} title="Delete all generated media">
+      <Sheet open={open} onClose={() => setOpen(false)} title="Delete all media">
         {open && (
           <WipeForm
             onDone={(result) => {
@@ -52,6 +53,8 @@ function WipeForm({ onDone }: { onDone: (result: WipeResult) => void }) {
   const summary = useQuery({ queryKey: ['wipe-summary'], queryFn: api.wipeSummary });
   const [keepFavorites, setKeepFavorites] = useState(true);
   const [comfyFiles, setComfyFiles] = useState(true);
+  // Off: the folder a picture was imported from may be gone, and the copy all there is.
+  const [imported, setImported] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,6 +70,7 @@ function WipeForm({ onDone }: { onDone: (result: WipeResult) => void }) {
         password,
         keepFavorites,
         comfyFiles: reachable && comfyFiles,
+        imported,
       });
       // Everything that lists a picture has to look again.
       for (const key of [['gallery'], ['favorites'], ['failed-generations'], ['archive-stats']]) {
@@ -83,12 +87,11 @@ function WipeForm({ onDone }: { onDone: (result: WipeResult) => void }) {
   };
 
   const data = summary.data;
+  const nothing = !data || (data.runs + data.empty === 0 && !(imported && data.imported > 0));
   return (
     <form onSubmit={submit} className="space-y-4">
       <p className="text-sm">{data ? sentence(data) : 'Counting…'}</p>
-      <p className="text-xs text-muted">
-        Imported folders stay, and so does anything still queued or rendering.
-      </p>
+      <p className="text-xs text-muted">Anything still queued or rendering stays.</p>
 
       <div className="space-y-2 rounded-xl border border-line bg-surface px-3 py-1">
         <label className="flex items-center justify-between gap-3 py-2">
@@ -103,6 +106,22 @@ function WipeForm({ onDone }: { onDone: (result: WipeResult) => void }) {
           </span>
           <Toggle checked={keepFavorites} onChange={setKeepFavorites} label="Keep favourites" />
         </label>
+        {data && data.imported > 0 && (
+          <label className="flex items-center justify-between gap-3 border-t border-line py-2">
+            <span className="text-sm">
+              Also delete imported pictures
+              <span className="block text-xs text-muted">
+                {data.imported} from {data.imported === 1 ? 'a folder' : 'your folders'}. Only
+                Latent’s copies go; the files in the folders stay.
+              </span>
+            </span>
+            <Toggle
+              checked={imported}
+              onChange={setImported}
+              label="Also delete imported pictures"
+            />
+          </label>
+        )}
         <label className="flex items-center justify-between gap-3 border-t border-line py-2">
           <span className="text-sm">
             Also delete ComfyUI’s files
@@ -132,20 +151,15 @@ function WipeForm({ onDone }: { onDone: (result: WipeResult) => void }) {
         className="w-full rounded-2xl border border-line bg-surface px-4 py-3.5 text-center focus:border-accent focus:outline-none"
       />
       <ErrorNote>{error}</ErrorNote>
-      <Button
-        type="submit"
-        variant="danger"
-        size="lg"
-        busy={busy}
-        disabled={!password || !data || data.runs + data.empty === 0}
-      >
-        {data && data.runs + data.empty === 0 ? 'Nothing to delete' : 'Delete everything'}
+      <Button type="submit" variant="danger" size="lg" busy={busy} disabled={!password || nothing}>
+        {data && nothing ? 'Nothing to delete' : 'Delete everything'}
       </Button>
     </form>
   );
 }
 
 function sentence(data: WipeSummary): string {
+  if (data.runs + data.empty === 0) return 'Nothing that was generated here is left.';
   const plural = (count: number, one: string, many: string) =>
     `${count} ${count === 1 ? one : many}`;
   const media = `${plural(data.pictures, 'picture', 'pictures, videos and sounds')} from ${plural(data.runs, 'run', 'runs')}`;
@@ -157,9 +171,15 @@ function sentence(data: WipeSummary): string {
 }
 
 function describe(result: WipeResult): string {
-  const parts = [
-    `Deleted ${result.pictures} ${result.pictures === 1 ? 'picture' : 'pictures'} from ${result.runs} ${result.runs === 1 ? 'run' : 'runs'}`,
-  ];
+  const parts: string[] = [];
+  if (result.pictures > 0 || result.imported === 0) {
+    parts.push(
+      `${result.pictures} ${result.pictures === 1 ? 'picture' : 'pictures'} from ${result.runs} ${result.runs === 1 ? 'run' : 'runs'}`,
+    );
+  }
+  if (result.imported > 0) {
+    parts.push(`${result.imported} imported ${result.imported === 1 ? 'picture' : 'pictures'}`);
+  }
   if (result.empty > 0) {
     parts.push(`${result.empty} empty ${result.empty === 1 ? 'run' : 'runs'}`);
   }
@@ -167,5 +187,5 @@ function describe(result: WipeResult): string {
   if (result.favorites > 0) {
     parts.push(`${result.favorites} ${result.favorites === 1 ? 'favourite' : 'favourites'}`);
   }
-  return `${parts.join(', ')}.`;
+  return `Deleted ${parts.join(', ')}.`;
 }
