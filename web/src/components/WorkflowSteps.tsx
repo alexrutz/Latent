@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { workflowSteps } from '@latent/shared';
 import type { ApiWorkflow, ObjectInfo, StepNode } from '@latent/shared';
 
-import { cn } from './ui';
+import { cn, isLongValue } from './ui';
 
 /**
  * The workflow in the order it runs, a step per column.
@@ -222,10 +222,18 @@ function StepCard({
           {node.values.length > 0 && (
             <dl className="space-y-1">
               {node.values.map((entry) => (
-                <div key={entry.name} className="flex gap-2">
+                <div
+                  key={entry.name}
+                  className={isLongValue(entry.value) ? 'space-y-0.5' : 'flex gap-2'}
+                >
                   <dt className="shrink-0 text-muted">{entry.name}</dt>
                   {/* Whole, wrapped, and scrolled if it is a page of prompt. */}
-                  <dd className="max-h-32 min-w-0 flex-1 overflow-y-auto text-right break-words whitespace-pre-wrap">
+                  <dd
+                    className={cn(
+                      'max-h-32 min-w-0 flex-1 overflow-y-auto break-words whitespace-pre-wrap',
+                      !isLongValue(entry.value) && 'text-right',
+                    )}
+                  >
                     {entry.value === '' ? <span className="text-muted">empty</span> : entry.value}
                   </dd>
                 </div>

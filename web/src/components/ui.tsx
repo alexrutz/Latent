@@ -595,6 +595,16 @@ export function ErrorNote({ children }: { children: ReactNode }) {
 }
 
 /** A labelled row used throughout Settings. */
+/**
+ * Whether a value is one to read rather than to glance at.
+ *
+ * Beside its name such a text is a narrow column down one side of the screen;
+ * under it, it has the whole width.
+ */
+export function isLongValue(value: string): boolean {
+  return value.length > 60 || value.includes('\n');
+}
+
 export function Row({
   label,
   hint,

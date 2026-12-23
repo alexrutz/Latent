@@ -29,7 +29,7 @@ import {
 import { ImageViewer, PLAYBACK_SPEEDS, type ViewerEntry } from './ImageViewer';
 import { overlayValues, ParamOverlayLine, ParamOverlayPicker } from './ParamOverlay';
 import { RatingStars } from './RatingStars';
-import { Button, cn, ErrorNote, Sheet, Spinner } from './ui';
+import { Button, cn, ErrorNote, Sheet, Spinner, isLongValue } from './ui';
 import { usePendingStore } from '../state/pending';
 import { useDesk } from '../state/layout';
 import { useModuleViewerActions } from '../state/modules';
@@ -839,10 +839,12 @@ function ViewerAction({
  * A prompt is the value people most often want to read here and the one least
  * likely to fit, so truncating it permanently hides exactly what the list is
  * for. Tapping opens the whole thing; tapping again puts it back, so a long
- * value does not push everything below it off the screen for good.
+ * value does not push everything below it off the screen for good. Open, a text
+ * goes under its name and takes the whole width.
  */
 function DetailRow({ name, value }: { name: string; value: string }) {
   const [open, setOpen] = useState(false);
+  const below = open && isLongValue(value);
 
   return (
     <div className="border-b border-line/50 pb-1.5">
@@ -850,12 +852,17 @@ function DetailRow({ name, value }: { name: string; value: string }) {
         type="button"
         onClick={() => setOpen((current) => !current)}
         aria-expanded={open}
-        className="flex w-full items-start justify-between gap-4 text-left"
+        className={cn(
+          'w-full text-left',
+          below ? 'block space-y-1' : 'flex items-start justify-between gap-4',
+        )}
       >
         <dt className="shrink-0 text-muted">{name}</dt>
         <dd
           className={cn(
-            'min-w-0 text-right',
+            'min-w-0',
+            !below && 'text-right',
+            below && 'text-sm leading-relaxed whitespace-pre-wrap',
             open ? 'break-words [overflow-wrap:anywhere]' : 'truncate',
           )}
         >

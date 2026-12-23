@@ -290,6 +290,30 @@ test.describe('gallery, favourites and the prompt builder', () => {
     await expect(page.getByText('★★★★').first()).toBeVisible();
   });
 
+  /*
+   * A prompt or an LLM's thinking, opened beside its name, was a column of two
+   * words a line down the right-hand side.
+   */
+  test('opens a long value under its name, across the whole width', async ({ page }) => {
+    const prompt = 'A pier at dawn, and somebody mending a net on it. '.repeat(6).trim();
+    await generate(page, prompt);
+    await open(page, '/gallery');
+    await page.locator('img[alt*="A pier at dawn"]').first().click();
+    await page.getByRole('button', { name: 'Details' }).click();
+
+    const row = page.getByRole('button', { name: /^6\.text/ });
+    const value = row.locator('dd');
+    const width = async () => (await value.boundingBox())!.width / (await row.boundingBox())!.width;
+    expect(await width()).toBeLessThan(0.95);
+    await row.click();
+    await expect(value).toHaveText(prompt);
+    expect(await width()).toBeGreaterThan(0.98);
+    await expect(value).toHaveCSS('text-align', 'left');
+    await page.screenshot({ path: 'test-results/95-long-value.png' });
+    await row.click();
+    expect(await width()).toBeLessThan(0.95);
+  });
+
   /**
    * A favourite opens in the viewer the gallery opens, in one tap.
    *
