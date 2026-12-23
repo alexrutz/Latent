@@ -81,6 +81,7 @@ import {
   summarizeScript,
   VIDEO_FILE_EXTENSIONS,
   withBypassSwitches,
+  withFinishedText,
 } from '@latent/shared';
 
 import type { BlockState, UiState, WorkflowUiState } from './uiState.js';
@@ -1749,7 +1750,7 @@ export class Store {
       graph,
       // Every node has a Bypass switch, including in forms stored before
       // that was so — added on the way out rather than needing a rescan.
-      schema: withBypassSwitches(stored, graph),
+      schema: withFinishedText(withBypassSwitches(stored, graph), graph),
       overrides: parseJson<FieldOverrides>(row.overrides_json, {}),
       lastValues: parseJson<ParamValues>(row.last_values_json, {}),
       layouts: this.listLayouts(row.id),

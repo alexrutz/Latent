@@ -4,7 +4,12 @@ import { referencePromptWriter } from './fixtures/workflows.js';
 import { LLAMA_SERVER_NODE_CLASSES } from './modelServer.js';
 import { browseKindOf, buildParamSchema } from './paramSchema.js';
 import type { ApiWorkflow } from './comfyTypes.js';
-import { fitReferenceSlots, hiddenReferenceSlots, referenceSlotOf } from './referenceSlots.js';
+import {
+  fitReferenceSlots,
+  hiddenReferenceSlots,
+  referenceSlotOf,
+  withFinishedText,
+} from './referenceSlots.js';
 
 /** A picker as ComfyUI exports it: every slot, nearly all of them empty. */
 function picker(paths: Record<string, string> = {}): ApiWorkflow {
@@ -32,6 +37,28 @@ const shownSlots = (workflow: ApiWorkflow, values = {}) => {
       (name) => referenceSlotOf(name.replace(/^use_/, '')) || name === 'first_frame_as_picture',
     );
 };
+
+describe('the finished text of a Prompt Writer', () => {
+  it('has a field in a form from before it existed, shown once there is a text', () => {
+    const graph = {
+      '5': { class_type: 'ReferencePromptWriter', inputs: { prompt: 'a fox' } },
+    };
+    const before = buildParamSchema(graph, objectInfoFixture);
+    expect(before.fields.map((field) => field.id)).not.toContain('5.finished_text');
+    const schema = withFinishedText(before, graph);
+    expect(withFinishedText(schema, graph)).toEqual(schema);
+    expect(schema.fields.find((field) => field.id === '5.finished_text')).toMatchObject({
+      control: 'textarea',
+      group: 'main',
+    });
+    expect(hiddenReferenceSlots(schema, {})).toContain('5.finished_text');
+    expect(hiddenReferenceSlots(schema, { '5.finished_text': 'A fox.' })).not.toContain(
+      '5.finished_text',
+    );
+    const other = buildParamSchema({}, objectInfoFixture);
+    expect(withFinishedText(other, {})).toBe(other);
+  });
+});
 
 describe('reference picker slots that grow as they are filled', () => {
   it('shows one empty slot of each kind on a fresh picker', () => {

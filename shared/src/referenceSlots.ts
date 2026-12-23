@@ -1,4 +1,5 @@
-import { REFERENCE_PICKER_CLASSES } from './paramSchema.js';
+import { isNodeLink, REFERENCE_PICKER_CLASSES } from './paramSchema.js';
+import type { ApiWorkflow } from './comfyTypes.js';
 import type { ParamField, ParamSchema, ParamValues } from './paramTypes.js';
 
 /**
@@ -19,6 +20,55 @@ const SLOT = /^(picture|video|audio)_(\d+)$/;
 export function referenceSlotOf(inputName: string): { kind: string; number: number } | null {
   const match = SLOT.exec(inputName);
   return match ? { kind: match[1]!, number: Number(match[2]) } : null;
+}
+
+const WRITER = 'ReferencePromptWriter';
+const FINISHED = 'finished_text';
+
+/**
+ * The Prompt Writer's finished text, as a field of every form that has the node.
+ *
+ * A text worked out in the chat goes into it, and then no model is asked. A
+ * workflow imported before the node had it has no such field, and a run started
+ * again from the gallery lost the text for want of one: the model wrote a new
+ * one from the few words in the prompt. Beside the prompt, since it is what
+ * counts instead of it.
+ */
+export function withFinishedText(schema: ParamSchema, workflow: ApiWorkflow): ParamSchema {
+  const writers = Object.keys(workflow).filter(
+    (id) =>
+      workflow[id]?.class_type === WRITER &&
+      // Wired from another node, it is that node's to say.
+      !isNodeLink(workflow[id]?.inputs?.[FINISHED]),
+  );
+  if (writers.length === 0) return schema;
+
+  const rest = schema.fields.filter(
+    (field) => !(field.classType === WRITER && field.inputName === FINISHED),
+  );
+  const fields = writers.map((nodeId): ParamField => {
+    const had = schema.fields.find((field) => field.id === `${nodeId}.${FINISHED}`);
+    const prompt = rest.find((field) => field.id === `${nodeId}.prompt`);
+    return {
+      id: `${nodeId}.${FINISHED}`,
+      nodeId,
+      inputName: FINISHED,
+      classType: WRITER,
+      nodeTitle: prompt?.nodeTitle ?? workflow[nodeId]?._meta?.title ?? WRITER,
+      role: 'other',
+      control: 'textarea',
+      multiline: true,
+      // As a tile its name was cut off, and with it that it counts, not the prompt.
+      width: 'full',
+      defaultValue: had?.defaultValue ?? '',
+      label: 'Used instead of the prompt',
+      group: 'main',
+      hidden: had?.hidden ?? false,
+      unknownNodeType: false,
+      order: (prompt?.group === 'main' ? prompt.order : 0) + 0.5,
+    };
+  });
+  return { ...schema, fields: [...rest, ...fields] };
 }
 
 function isFilled(field: ParamField, values: ParamValues): boolean {
@@ -67,6 +117,10 @@ export function hiddenReferenceSlots(schema: ParamSchema, values: ParamValues): 
   }
 
   for (const field of schema.fields) {
+    // Nothing to see where there is no text; it is not a place to begin one.
+    if (field.classType === WRITER && field.inputName === FINISHED && !isFilled(field, values)) {
+      hidden.add(field.id);
+    }
     if (
       !REFERENCE_PICKER_CLASSES.has(field.classType) ||
       field.inputName !== 'first_frame_as_picture'

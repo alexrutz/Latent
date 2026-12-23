@@ -1564,6 +1564,8 @@ together with you and with your own media in front of the model.
    Prompt Writer in it. The node uses the text as it is and asks no model again.
    Everything else, such as the size, is as that workflow was last run, and its
    form stays as you left it. The result appears in the chat.
+   *Reseed* in the gallery runs the same text again, and *Reuse* brings it into the
+   form as *Used instead of the prompt*; empty that field to have the LLM write from the prompt.
 
 This needs a comfyllama that has the Prompt Writer's `finished_text`; Latent says
 so when the one on the ComfyUI machine is too old. The model server and ComfyUI

@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { referencePromptWriter } from '@latent/shared/fixtures';
-import type { ChatConversationDetail, ChatRun, VideoChat, WorkflowDetail } from '@latent/shared';
+import type {
+  ChatConversationDetail,
+  ChatRun,
+  ParamValues,
+  VideoChat,
+  WorkflowDetail,
+} from '@latent/shared';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { buildApp } from './app.js';
@@ -385,6 +391,17 @@ describe('working out a video', () => {
     const { lastValues } = await ask<WorkflowDetail>(`/api/workflows/${workflowId}`);
     expect(lastValues['1.finished_text'] ?? '').toBe('');
     expect(lastValues['1.picture_1'] ?? '').toBe('');
+
+    // Run again from the gallery, it is the same text, and still no model is asked.
+    const { values } = await ask<{ values: ParamValues }>(
+      `/api/gallery/${messages.at(-1)!.generationId!}`,
+    );
+    const { generationIds } = await ask<{ generationIds: string[] }>('/api/generate', 'POST', {
+      workflowId,
+      values,
+      randomizeSeeds: true,
+    });
+    expect((await waitForHistory(generationIds[0]!)).finished_text).toBe(history.finished_text);
 
     // A picture the text still speaks of cannot simply go missing.
     await ask(`${chat.at}/text`, 'PUT', { text: 'Like <Picture 1>.' });

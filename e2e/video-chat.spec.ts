@@ -159,6 +159,20 @@ test.describe('a chat about a video', () => {
         '1.segments': 2,
       });
     await page.screenshot({ path: 'test-results/93-video-run.png' });
+
+    // Taken up again from the gallery, the text comes along, and says that it counts.
+    await open(page, '/gallery');
+    await page.locator('img[alt*="She unlocks a door"]').first().click();
+    await page.getByRole('button', { name: 'Reuse', exact: true }).click();
+    const finished = page.getByRole('button', { name: /^Used instead of the prompt/ });
+    await expect(finished).toContainText('=== SHARED ===');
+    await page.screenshot({ path: 'test-results/96-finished-text.png' });
+    // Emptied, it is gone from the form, and the prompt counts again.
+    await finished.click();
+    const editor = page.getByRole('dialog').getByRole('textbox').first();
+    await expect(editor).toHaveValue(/The key turns, twice/);
+    await editor.fill('');
+    await expect(finished).toHaveCount(0);
   });
 
   /*
