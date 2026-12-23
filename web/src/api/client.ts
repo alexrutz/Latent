@@ -952,6 +952,9 @@ export const api = {
       body: JSON.stringify({ text }),
     }),
 
+  videoPrompts: (id: string) =>
+    request<{ prompts: string[] }>(`/api/chat/conversations/${id}/prompts`),
+
   generateVideo: (id: string) =>
     request<{ generationId: string }>(`/api/chat/conversations/${id}/generate`, {
       method: 'POST',

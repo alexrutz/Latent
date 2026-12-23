@@ -54,6 +54,8 @@ export interface ChatWriter {
   about: string;
   /** What a text that was sent along lacks: "segment 3", "the shared part". */
   missing: string[];
+  /** What a whole text comes to for each segment, as the video model gets it. */
+  prompts?: string[];
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;

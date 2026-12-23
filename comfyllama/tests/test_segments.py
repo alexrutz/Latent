@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import unittest
@@ -9,9 +10,9 @@ from unittest import mock
 
 from test_browse import CAN_DECODE, BrowseTestCase, write_clip
 
-from comfyllama.nodes.segments import (MAX_SEGMENTS, SIZE_FROM_PICTURE_SHAPE,
+from comfyllama.nodes.segments import (DEFAULT_SYSTEM, MAX_SEGMENTS, SIZE_FROM_PICTURE_SHAPE,
                                        SIZE_FROM_PICTURE_SIZE, ReferencePromptWriter,
-                                       build_prompts, divider, forget_answers, last_moment,
+                                       build_prompts, current_system, divider, forget_answers, last_moment,
                                        plan_timing, shared_sections, split_segments,
                                        take_frames)
 
@@ -189,12 +190,40 @@ class TestTheShape(unittest.TestCase):
         # Latent draws a new `seed` for every picture; this one is not that.
         self.assertNotIn("seed", inputs)
 
+    def test_an_earlier_default_in_a_saved_workflow_is_todays(self):
+        # What nobody wrote must not hold a workflow back; what somebody did stays.
+        earlier = "The default of last week."
+        mark = hashlib.sha256(earlier.encode()).hexdigest()[:16]
+        with mock.patch("comfyllama.nodes.segments._FORMER_DEFAULTS", {mark}):
+            self.assertEqual(current_system(f"{earlier}\n"), DEFAULT_SYSTEM)
+            self.assertEqual(current_system(f"{earlier} Mine."), f"{earlier} Mine.")
+        self.assertEqual(current_system(DEFAULT_SYSTEM), DEFAULT_SYSTEM)
+
+    def test_the_example_answer_names_nothing_that_is_not_there(self):
+        # The guide: with no negative prompt, whatever is named is asked for.
+        layout = DEFAULT_SYSTEM.split("BEFORE YOU ANSWER")[1].split("\n\n", 1)[1]
+        self.assertNotRegex(layout.lower(), r"\b(no|not|nobody|without)\b")
+        for term in ("pushes in with small amplitude at slow speed", "tracking shot",
+                     "static shot", "off-screen voiceover"):
+            self.assertIn(term, DEFAULT_SYSTEM)
+
+    def test_the_style_stands_where_h3_has_it(self):
+        shared = {"style": "Live-action.", "people": "A fox.", "place": "A valley."}
+        first, second = build_prompts(shared, ["It runs. It stops.", "It sits."], 0.1)
+        self.assertIn("integrated_multimodal_description: [Shot 1] Live-action. A fox.", first)
+        self.assertIn("[Shot 1] Live-action. The shot is already running. A fox.", second)
+        first, second = build_prompts({**shared, "subject_definitions": "<Subject 1> is it."},
+                                      ["It runs. It stops.", "It sits."], 0.1)
+        self.assertIn("detailed_description: Live-action. [Shot 1] A fox.", first)
+        self.assertIn("detailed_description: Live-action. [Shot 1] The shot is already", second)
+
     def test_silence_and_no_music_are_the_default_in_h3s_own_words(self):
         inputs = ReferencePromptWriter.INPUT_TYPES()["required"]
         system = inputs["system"][1]["default"]
         # MiniMax's guide: `N/A` is how a prompt says there is no music.
         self.assertTrue(system.endswith("\nnon_diegetic_music: N/A"))
         self.assertIn("By default nobody speaks", system)
+        self.assertIn("lips closed and relaxed", system)
         self.assertIn("Nobody looks into it", system)
         self.assertEqual(inputs["thinking"][1]["default"], "on")
 

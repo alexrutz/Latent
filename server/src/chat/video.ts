@@ -142,7 +142,7 @@ const WRITE_TOOL = {
 
 const EDITOR = `You change the text a video is generated from. You get the text with a number in square brackets before every sentence, and what somebody wants different.
 
-Change only that. Every sentence you do not name stays as it is, word for word. Look for all the places it touches: what somebody holds, where they stand, a sound that belongs to the movement. The text goes on being one continuous description: a new movement needs its beginning and its end, and what follows has to fit it. Keep the style and the level of detail of the sentences around it, in English, except for words that are spoken. Names such as <Picture 1> and <Subject 1> stay in angle brackets.`;
+Change only that. Every sentence you do not name stays as it is, word for word. Look for all the places it touches: what somebody holds, where they stand, a sound that belongs to the movement. The text goes on being one continuous description: a new movement needs its beginning and its end, and what follows has to fit it. Keep the style and the level of detail of the sentences around it, in English, except for words that are spoken. Say what is there and never what is not: a thing named is a thing shown, so "she stops humming" becomes "her lips are closed and relaxed". A camera movement is written in the video model's words, such as "the camera pushes in with small amplitude at slow speed". Names such as <Picture 1> and <Subject 1> stay in angle brackets.`;
 
 /**
  * After the text and the wish: said before them, a small model has forgotten it.
@@ -513,6 +513,33 @@ function askWriter(
     })),
     ...(text ? { text } : {}),
   });
+}
+
+/**
+ * The prompts the video model is given for the text as it is, one per segment.
+ *
+ * For several segments the text is one running description, and comfyllama
+ * makes the prompts from it. This is what they come to, in H3's own layout and
+ * with the numbers H3 counts with.
+ */
+export async function finalPrompts(
+  ctx: AppContext,
+  chatId: string,
+): Promise<{ prompts?: string[]; error?: string }> {
+  const video = ctx.store.getVideoChat(chatId);
+  if (!video.text) return { error: 'There is no text yet.' };
+  try {
+    const { prompts, missing } = await askWriter(
+      ctx,
+      video,
+      video.text,
+      toH3Labels(video.text.text, video.media),
+    );
+    if (missing.length > 0) return { error: `The text has no ${missing.join(' and ')}.` };
+    return prompts ? { prompts } : { error: OUTDATED };
+  } catch (error) {
+    return { error: comfyTrouble(error) };
+  }
 }
 
 /** Enough of a conversation to write from; the card has the rest. */

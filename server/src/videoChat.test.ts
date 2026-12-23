@@ -360,6 +360,10 @@ describe('working out a video', () => {
     const text = 'integrated_multimodal_description: [Shot 1] <Picture 2> hears <Audio 1>.';
     await ask(`${chat.at}/plan`, 'PATCH', { happens: 'She listens.', seconds: 8 });
     await ask(`${chat.at}/text`, 'PUT', { text });
+    // To be read beforehand just as H3 gets it, with H3's own numbers.
+    const { prompts } = await ask<{ prompts: string[] }>(`${chat.at}/prompts`);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain('<Picture 1> hears <Audio 2>.');
     await ask(`${chat.at}/generate`, 'POST', { workflowId });
 
     const { messages } = await chat.read();

@@ -95,12 +95,21 @@ class TestTheBrief(unittest.TestCase):
                                       {"label": "<Video 1>", "soundLabel": "<Audio 1>"}]})
         self.assertTrue(told["system"].startswith("Mine.\n\n"))
         self.assertIn(divider(2), told["system"])
+        # What ties a person to a picture is a part of its own, if there is a picture.
+        self.assertIn("\nsubject_definitions: a line for everything", told["system"])
+        self.assertNotIn("\nsubject_definitions: a line for everything",
+                         writer({"segments": 2})["system"])
         self.assertIn("<Picture 1>, <Video 1>, <Audio 1> (the sound of <Video 1>)", told["facts"])
         self.assertEqual(told["segments"], 2)
 
     def test_what_a_text_lacks(self):
         whole = f"{SHARED}\npeople: A woman.\n{divider(1)}\nOne.\n{divider(2)}\nTwo."
-        self.assertEqual(writer({"segments": 2, "text": whole})["missing"], [])
+        told = writer({"segments": 2, "text": whole})
+        self.assertEqual(told["missing"], [])
+        self.assertEqual(len(told["prompts"]), 2)
+        self.assertTrue(told["prompts"][1].startswith(
+            "integrated_multimodal_description: [Shot 1] The shot is already running."))
+        self.assertEqual(writer({"segments": 3, "text": whole})["prompts"], [])
         self.assertEqual(writer({"segments": 3, "text": whole})["missing"], ["segment 3"])
         self.assertEqual(writer({"segments": 2, "text": whole.split("\n", 2)[2]})["missing"],
                          ["the shared part"])

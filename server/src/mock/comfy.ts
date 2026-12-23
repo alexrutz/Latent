@@ -799,6 +799,10 @@ export function createMockComfy(options: MockComfyOptions = {}): MockComfy {
               .filter((one) => !has(one))
               .map((one) => (one === 'SHARED' ? 'the shared part' : one.toLowerCase()))
           : [],
+        prompts: Array.from(
+          { length: body.text ? body.segments : 0 },
+          (_, at) => `[Shot 1] Prompt ${at + 1} of ${body.segments}: ${body.text}`,
+        ),
       };
     });
 

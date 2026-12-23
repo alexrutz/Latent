@@ -489,6 +489,15 @@ function TextSheet({ video, onClose }: { video: VideoChat; onClose: () => void }
   const [parts, setParts] = useState(() => textParts(text?.text ?? ''));
   const [comparing, setComparing] = useState(false);
   const [wish, setWish] = useState('');
+  /** Showing what H3 gets instead of what is edited here. */
+  const [asSent, setAsSent] = useState(false);
+  const chatId = useChatStore((state) => state.chat?.id ?? '');
+  const sent = useQuery({
+    queryKey: ['video-prompts', chatId, text?.text],
+    queryFn: () => api.videoPrompts(chatId),
+    enabled: asSent,
+    retry: false,
+  });
   const workflows = useQuery({ queryKey: ['video-workflows'], queryFn: api.videoWorkflows });
 
   const written = joinParts(parts);
@@ -536,7 +545,40 @@ function TextSheet({ video, onClose }: { video: VideoChat; onClose: () => void }
           </Button>
         </form>
 
-        {text.previous !== null && !changed && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              // Of the text as it stands here, corrections and all.
+              if (!asSent) void save();
+              setAsSent(!asSent);
+            }}
+          >
+            {asSent ? 'Back to the text' : 'The prompts H3 gets'}
+          </Button>
+        </div>
+
+        {asSent && (
+          <>
+            {sent.isPending && <Spinner className="size-4 text-muted" />}
+            {sent.error && <ErrorNote>{sent.error.message}</ErrorNote>}
+            {sent.data?.prompts.map((prompt, index) => (
+              <Part
+                key={index}
+                title={
+                  sent.data.prompts.length > 1 ? `Prompt of segment ${index + 1}` : 'The prompt'
+                }
+              >
+                <p className="rounded-xl bg-surface-2 px-3 py-2 text-sm leading-relaxed break-words whitespace-pre-wrap select-text">
+                  {prompt}
+                </p>
+              </Part>
+            ))}
+          </>
+        )}
+
+        {text.previous !== null && !changed && !asSent && (
           <div className="flex gap-2">
             <Button variant="secondary" size="sm" onClick={() => setComparing(!comparing)}>
               {comparing ? 'Edit it' : 'What the last change did'}
@@ -557,32 +599,36 @@ function TextSheet({ video, onClose }: { video: VideoChat; onClose: () => void }
           </div>
         )}
 
-        {parts.map((part, index) => (
-          <Part key={`${index}-${part.title}`} title={part.title}>
-            {comparing ? (
-              promptChanged(before.get(part.title) ?? '', part.body) ? (
-                <PromptDiff previous={before.get(part.title) ?? ''} next={part.body} />
+        {!asSent &&
+          parts.map((part, index) => (
+            <Part key={`${index}-${part.title}`} title={part.title}>
+              {comparing ? (
+                promptChanged(before.get(part.title) ?? '', part.body) ? (
+                  <PromptDiff previous={before.get(part.title) ?? ''} next={part.body} />
+                ) : (
+                  <p className="text-sm text-muted">Nothing changed here.</p>
+                )
               ) : (
-                <p className="text-sm text-muted">Nothing changed here.</p>
-              )
-            ) : (
-              <textarea
-                aria-label={part.title}
-                value={part.body}
-                // As tall as what is in it, so the sheet is the only thing that scrolls.
-                rows={Math.max(3, Math.ceil(part.body.length / 40) + part.body.split('\n').length)}
-                onChange={(event) =>
-                  setParts((current) =>
-                    current.map((one, at) =>
-                      at === index ? { ...one, body: event.target.value } : one,
-                    ),
-                  )
-                }
-                className="[field-sizing:content] w-full resize-none rounded-xl border border-line bg-surface-2 px-3 py-2 text-sm leading-relaxed focus:border-accent focus:outline-none"
-              />
-            )}
-          </Part>
-        ))}
+                <textarea
+                  aria-label={part.title}
+                  value={part.body}
+                  // As tall as what is in it, so the sheet is the only thing that scrolls.
+                  rows={Math.max(
+                    3,
+                    Math.ceil(part.body.length / 40) + part.body.split('\n').length,
+                  )}
+                  onChange={(event) =>
+                    setParts((current) =>
+                      current.map((one, at) =>
+                        at === index ? { ...one, body: event.target.value } : one,
+                      ),
+                    )
+                  }
+                  className="[field-sizing:content] w-full resize-none rounded-xl border border-line bg-surface-2 px-3 py-2 text-sm leading-relaxed focus:border-accent focus:outline-none"
+                />
+              )}
+            </Part>
+          ))}
 
         {(workflows.data?.length ?? 0) > 1 && (
           <label className="flex items-center gap-2 text-xs text-muted">

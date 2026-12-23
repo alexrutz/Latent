@@ -147,10 +147,13 @@ def writer(body: Dict[str, Any]) -> Dict[str, Any]:
     system, facts = brief(str(body.get("system") or "").strip() or DEFAULT_SYSTEM,
                           timing, references)
     text: Optional[str] = body.get("text")
+    prompts, missing = prompts_from(text, timing) if text else ([], [])
     return {
         "system": system, "facts": facts, "segments": timing.count,
         "seconds": round(timing.seconds, 1), "about": timing.describe(),
-        "missing": prompts_from(text, timing)[1] if text else [],
+        "missing": missing,
+        # What the video model is given for each segment, once the text is whole.
+        "prompts": [] if missing else prompts,
     }
 
 

@@ -1558,6 +1558,8 @@ together with you and with your own media in front of the model.
    the sentences it concerns are written again. *Read* has a box for that too,
    which goes straight to the text; use it when a small model only talks about the
    change. It also shows what the last change did and takes it back.
+   A longer video's text is one running description, with headings of its own;
+   *The prompts H3 gets* shows what is made of it for each segment, in H3's layout.
 4. **Generate** sends media, length, segments and text to a workflow with a
    Prompt Writer in it. The node uses the text as it is and asks no model again.
    Everything else, such as the size, is as that workflow was last run, and its

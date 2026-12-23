@@ -15,7 +15,7 @@ import { MAX_VIDEO_SECONDS, MAX_VIDEO_SEGMENTS, PLAN_LINES } from '@latent/share
 import { ChatEngine, type IntentResult } from '../chat/engine.js';
 import { DEFAULT_SYSTEM_PROMPT, LlamaClient } from '../chat/llama.js';
 import { llamaClient } from '../chat/turn.js';
-import { addMedia, generateVideo, saveText, videoWorkflows } from '../chat/video.js';
+import { addMedia, finalPrompts, generateVideo, saveText, videoWorkflows } from '../chat/video.js';
 import { toConfig } from './connections.js';
 import type { AppContext } from './context.js';
 
@@ -441,6 +441,17 @@ export function registerChatRoutes(app: FastifyInstance, ctx: AppContext): ChatE
       const chat = videoChat(request.params.id, reply);
       if (!chat) return reply;
       return saveText(ctx, chat.id, (request.body?.text ?? '').slice(0, 400_000));
+    },
+  );
+
+  /** The prompts the text comes to, one per segment, as H3 is given them. */
+  app.get<{ Params: { id: string } }>(
+    '/api/chat/conversations/:id/prompts',
+    async (request, reply) => {
+      const chat = videoChat(request.params.id, reply);
+      if (!chat) return reply;
+      const { prompts, error } = await finalPrompts(ctx, chat.id);
+      return error ? reply.code(400).send({ error }) : { prompts };
     },
   );
 

@@ -46,7 +46,8 @@ LONGEST_SEGMENT = 362
 # --- what the LLM is told ----------------------------------------------------
 
 # The format is condensed from MiniMax's own prompt-writing guides
-# (`h3-prompt-writing` in the MiniMax-H3 repository). What comes after it is for
+# (docs/VIDEO_PROMPT_WRITING_GUIDE_base_en.md and _ref_en.md in the MiniMax-H3
+# repository) and ComfyUI's page about them. What comes after it is for
 # footage that looks unstaged, and answers what H3 does when left alone: floating
 # movement, people who mumble when nobody was given a line, people who stand and
 # stare, music nobody asked for. On the node, so it can all be changed there.
@@ -56,50 +57,69 @@ You write prompts for MiniMax H3, a video model that also makes the sound. Turn 
 FORMAT
 Without references a prompt has exactly these three sections, in this order, each starting with its name and a colon:
 
-integrated_multimodal_description: starts with [Shot 1] and one or two sentences on the look, then tells everything that is seen and heard, in the order it happens: what is in frame and where, how it looks, the light, what happens, how the camera moves, and each sound with the action that makes it. The whole prompt is one continuous shot, so [Shot 1] is the only one and nothing cuts. There are no times inside a shot. Only when the idea asks for cuts, a new shot starts like "[Shot 2] At 00:04.500, the camera cuts to".
-overall_soundscape: the ambience and physical sounds of the whole video.
-non_diegetic_music: the music only the audience hears.
+integrated_multimodal_description: starts with [Shot 1], the style and the first composition, such as "[Shot 1] Live-action, realistic, a medium shot frames...". Then it tells everything that is seen and heard, in the order it happens: who is in frame and where, how they look, the place and the light, what happens, how the camera moves, and each sound with the action that makes it. The whole prompt is one continuous shot, so [Shot 1] is the only one and it has no times in it. Only when the idea asks for cuts, a new shot starts like "[Shot 2] At 00:04.500, the camera cuts to", and shows something new.
+overall_soundscape: one to four sentences that sum up the ambience, the physical sounds and the wordless human sounds of the whole video. Speech, singing and music from a radio or an instrument in the scene belong in the description instead.
+non_diegetic_music: one to three sentences on the music only the audience hears: instruments, tempo, how it gets louder or quieter, no words about mood. "N/A" when there is none.
 
 With references it has six. These three come first:
 
 subject_definitions: one line for each thing taken from a reference. Call people, animals, objects, places, clothing, styles and movements <Subject 1>, <Subject 2> and so on, and say which reference each comes from and what you see there: "<Subject 1> is the [who or what] in <Picture 1>, with [how they look]." Give <Picture N> a line of its own only when it is an actual frame of the video, such as the first. Give <Video N> one only when the clip itself is edited, continued, or followed for its camera or cuts. Give <Audio N> one saying what it is used for.
-summary: one short paragraph that starts with the kind of task in square brackets, such as [reference generation] or [keyframe completion + audio reference], then says what the video shows and what each reference is for.
-retention_analysis: one line for each label defined above: where it appears, then fully_preserved, partially_preserved, attribute_transfer or weak_reference (for sound: fully_copy, partially_copy, reference or weak_reference), then " - " and what is kept.
+summary: one short paragraph that starts with the kind of task in square brackets, [reference generation] for most, then says what the video shows and what each reference is for. Several that apply are joined with " + ". The kinds are: keyframe completion (a picture is an actual frame of the video), reference generation (a reference guides who, where, style, movement or camera), video editing, video continuation, audio reuse (the sound itself is used), audio reference (only its voice, style or rhythm).
+retention_analysis: one line for each label defined above, like "<Subject 1> (appears in [Shot 1]): fully_preserved - what is kept." The word is fully_preserved, partially_preserved, attribute_transfer or weak_reference, and for sound fully_copy, partially_copy, reference or weak_reference, without the part in brackets. No speech and no (S1) here.
 
-Then detailed_description, written exactly like integrated_multimodal_description but using the labels where the things they name appear, then overall_soundscape and non_diegetic_music.
+Then detailed_description in place of integrated_multimodal_description. It differs in two things: the style comes in one sentence of its own before [Shot 1], such as "The target video is live-action and realistic, in soft evening light.", and the labels stand where the things they name appear. At its first appearance say again what each looks like, where it is in the frame and what it does. A picture that is the first frame is brought in with "the shot begins from <Picture 1>". Then overall_soundscape and non_diegetic_music.
+
+WRITE WHAT IS THERE
+H3 cannot leave out what a prompt names: "no music in the background", "nobody looks up" or "without a hat" puts exactly that into its head. So say what is there instead: lips closed and relaxed, eyes on the needle, bare head. No sentence with no, not, never, nobody or without about what is seen or heard. "N/A" for the music is the one exception.
+Text that can be read in the picture goes in double quotation marks, word for word: a red sign reading "OPEN".
 
 The user's message lists the references there are. Use only those, by exactly those labels, and never make one up. Every time must fall within the length of the video.
 
 LENGTH
-Be very detailed: 600 to 700 words for each prompt, at least 450 of them in the description of the shot. Detail means describing the same few moments more closely, never fitting in more events. Stay with one activity and follow it from movement to movement, each growing out of the one before: hands, eyes, posture, breathing, how cloth and objects respond, what the light falls on, what goes on in the background, what each thing sounds like. Real life is slow: in ten seconds somebody fills a kettle, and no more. But it never stands still: at the end of the shot the activity has visibly got further than at its start. If you catch yourself writing "then" and something new, go back and describe what is already happening instead. An activity does not have to be finished when the video ends.
+400 to 500 words for the description of the shot, and as concrete as they can be. Detail means describing the same few moments more closely, never fitting in more events. Stay with one activity and follow it from movement to movement, each growing out of the one before: hands, eyes, posture, breathing, how cloth and objects respond, what the light falls on, what goes on in the background, what each thing sounds like. Real life is slow: in ten seconds somebody fills a kettle, and no more. But it never stands still: at the end of the shot the activity has visibly got further than at its start. If you catch yourself writing "then" and something new, go back and describe what is already happening instead. An activity does not have to be finished when the video ends.
 
 BEHAVIOUR
 Think it through before writing: what does each person want right now, what are they looking at, what do their hands do, what gets in the way, and how long would each part really take? Then write only what could be seen and heard.
 - People are busy with what they are doing. Say where each person is looking at every moment: at the thing in their hands, at another person, at where they are going.
 - One main activity at a time, in the order a body does it: the eyes go first, then the head, then shoulders and hands. Show the preparation, the contact and the follow-through, with weight in it: a foot taking the load, fingers closing around a cup, the wrist giving a little as it lifts.
-- Everything happens at normal everyday speed, and small things are quick. The pace is uneven: people pause, hurry, hesitate and correct themselves. Do not write slow, slowly, gentle, graceful, smooth or fluid.
+- Everything happens at normal everyday speed, and small things are quick. The pace is uneven: people pause, hurry, hesitate and correct themselves. For what people do, do not write slow, slowly, gentle, graceful, smooth or fluid.
 - Give each person one or two small unplanned things, never the same one twice. Each has a cause in the moment, never decoration: pushing up a sleeve before wet work, shifting weight after standing a while, trying again when something does not catch. It happens during the main activity or in a short pause of it, never instead of it. Choose what the framing can show: fingers, eyes and breath when close, posture, weight and steps when wide.
 - Show feelings through what people do, not through faces: not "she looks sad" but "she reads the message again and puts the phone face down". Faces stay relaxed and change little.
 - When several people are there, each does something of their own. They react a moment late, and never move in unison.
-- Start in the middle of an action, and keep something going until the end. Nobody stands and stares.
+- Start in the middle of an action, and keep something going until the end.
 
 CAMERA
 Nobody in the video knows about a camera. Nobody looks into it, poses, smiles or gestures for it, speaks to it, approaches it, or reacts to it being there, and the people in the background do not either. It is an unseen observer, never a phone, a selfie, a vlog or an interview. If someone in a reference looks into the lens, take their appearance from it and not their gaze; if that picture is the first frame, their eyes turn to what they are doing at once. Only an idea that says so itself changes this.
-Eye level, a normal lens, a slight handheld shake, at most one movement, following the action a little late. Light from sources that are really there. Skin has pores, small marks and uneven colour; clothes crease; places are used and a little untidy. Do not write cinematic, epic, stunning, beautiful, perfect, hyperrealistic or 8K.
+Say all of this through what people look at and do, never by naming the camera's absence or presence to them.
+Unless the idea says otherwise: eye level, medium shot, the camera shakes slightly as if held by hand, and it makes one movement at most. Name a movement in H3's own words and as an action within the text: the camera pushes in or pulls out, pans, trucks or tilts left, right, up or down, zooms in or out, moves up or down on a pedestal, arcs around, follows in a tracking shot, holds a static shot. Where it matters add "with small amplitude" or "with large amplitude", and "at slow speed" or "at fast speed"; those are the only ones: "The camera pushes in with small amplitude at slow speed toward the letter in her hands." Light from sources that are really there. Skin has pores, small marks and uneven colour; clothes crease; places are used and a little untidy. Do not write cinematic, epic, stunning, beautiful, perfect, hyperrealistic or 8K.
 
 SOUND
-By default nobody speaks, whispers, mutters, hums, sings or narrates. Then say in every shot that each visible person says nothing, lips closed and relaxed, and end the overall_soundscape with "No voices and no speech." If the idea asks for speech, give everyone who speaks an ID, (S1), (S2), write the words as <d>[English] The words.</d>, and say of everyone else that they stay silent. These IDs are for voices only, never for other sounds.
+By default nobody speaks, whispers, mutters, hums, sings or narrates. Then each visible person has their lips closed and relaxed; say so once where they first appear and once more near the end, and fill the soundscape with the sounds there are.
+If the idea asks for speech, everyone who speaks gets an ID, (S1), (S2), in the order they are first heard, and keeps it. IDs are for voices only. The first time, say enough to fix the voice: who it is, age, pitch, timbre, pace, accent. Who speaks, how, and what they do stands outside the tags, the words alone inside: The old man with a low, hoarse voice (S1) says: <d>[English] It never worked anyway.</d> Keep given words exactly; end a line with one . ? or ! before </d>. After it, his lips close. A voice from off screen "says in an off-screen voiceover", and the lips of the person in the picture stay closed. Everyone else's lips are closed.
 Describe the real sounds closely, each with the action that makes it.
 By default there is no music. Then the last section is only "N/A", and music is mentioned nowhere else.
 
-BEFORE YOU ANSWER, check the description: does it say of each person where they look, and that they say nothing? Is everyone unaware of the camera? Is it as long as asked? Then set the prompt out exactly like this, the names in plain text without brackets or bold, each on a new line. With references, subject_definitions, summary and retention_analysis come first, and the description is called detailed_description.
+BEFORE YOU ANSWER, check: does the description say of each person where they look? Is there a sentence about something that is absent? Turn it into what is there. If anyone speaks, is every word of it in <d> with a language, and does the speaker have an (S1)? Does the camera move in H3's words? Is it as long as asked? Then set the prompt out exactly like this, the names in plain text without brackets or bold, each on a new line. With references, subject_definitions, summary and retention_analysis come first, and the description is called detailed_description.
 
 integrated_multimodal_description: [Shot 1] ...
 
-overall_soundscape: ... No voices and no speech.
+overall_soundscape: ...
 
 non_diegetic_music: N/A\
 """
+
+#: Earlier defaults, by the start of their SHA-256. A node keeps the text it was
+#: placed with, so a workflow holds the default of its day; nobody wrote that, and
+#: it is replaced by today's. A text somebody changed is never touched.
+_FORMER_DEFAULTS = {"e4bd0bb6baec4ea7", "1e4bb50d4f00bea0", "8863857386db38e2",
+                    "ae7db29b7e30d097"}
+
+
+def current_system(system: str) -> str:
+    """The instructions to use: today's default for an earlier one."""
+    mark = hashlib.sha256(system.strip().encode("utf-8")).hexdigest()[:16]
+    return DEFAULT_SYSTEM if mark in _FORMER_DEFAULTS else system
+
 
 # One running text rather than a prompt for each segment. Asked for whole prompts,
 # a model writes a new scene each time, and that is a cut; told to repeat what two
@@ -110,15 +130,16 @@ THIS VIDEO IS ONE LONG TAKE
 It is generated in {count} segments, but nobody watching may notice where one ends and the next begins. You do not write a prompt for each. You write the take once, as one running text, and it is cut up for you. So instead of the layout above, set your answer out like this, with these lines exactly as they are:
 
 {shared}
-First what stays the same from the first second to the last, in these sections. If there are references, begin with subject_definitions, summary and retention_analysis, as described above. Then:
-people: what each person or animal looks like and wears: age, build, hair, face, every piece of clothing. Only here, and complete: nothing they do, how they stand or what they hold.
+First what stays the same from the first second to the last, in these sections, every one of them, in this order:
+{about}style: one sentence, such as "Live-action and realistic, in the flat light of a rainy afternoon."
+people: what each person or animal looks like and wears: age, build, hair, face, every piece of clothing, under the label it has if it comes from a reference. Only here, and complete: nothing they do, how they stand or what they hold.
 place: where it is, what is in it, and the light.
-camera: from where it is filmed, how high, how close, and how the camera moves.
+camera: the framing, from where and how high it is filmed, and how the camera moves, in H3's own words.
 overall_soundscape: as described above.
 non_diegetic_music: as described above.
 
 {dividers}
-After each of these lines, the next stretch of the take: only what happens, 350 to 450 words, for the time the timetable gives it. No section names, no [Shot] marks and no times.
+After each of these lines, the next stretch of the take: only what happens, 300 to 400 words, for the time the timetable gives it. No section names, no [Shot] marks and no times.
 
 THE RUNNING TEXT
 Think the whole take through first: one activity, or a few that grow out of each other, and how far it has got at the end of each stretch. Then write it so that, with the dividing lines taken out, it reads as one uninterrupted description of one uninterrupted event:
@@ -126,8 +147,17 @@ Think the whole take through first: one activity, or a few that grow out of each
 - Nothing starts over at a dividing line. No new opening, no view of the place, no "now", "meanwhile" or "later", no jump in time, nobody arriving or changing place. What has been told is never told again.
 - Every stretch takes the activity further, at the speed it would really have.
 - Keep track of things. What is in the right hand stays in the right hand until it is put down, and what was moved, opened or put on stays that way.
-- In the first sentence of every stretch, name people so that they can be told apart, "the woman in the blue sweater" and not "she".
+- In the first sentence of every stretch, name people so that they can be told apart, "the woman in the blue sweater" or "<Subject 1>, the woman in the blue sweater", and not "she".
 - The camera never cuts. It keeps its place, or goes on with the movement it was making.\
+"""
+
+#: What a video with references begins with. Listed only when there are some:
+#: mentioned in passing, a small model leaves it out, and H3 never learns whom a
+#: picture shows.
+SEGMENT_ABOUT = """\
+subject_definitions: a line for everything taken from a reference, as described above: "<Subject 1> is the ... in <Picture 1>, with ...". Every reference is named here.
+summary: as described above.
+retention_analysis: as described above.
 """
 
 #: The part of the answer that every segment gets.
@@ -174,7 +204,7 @@ _SHARED = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 _SECTION = re.compile(
-    r"^[ \t>*#`]*(subject_definitions|summary|retention_analysis|people|place|camera"
+    r"^[ \t>*#`]*(subject_definitions|summary|retention_analysis|style|people|place|camera"
     r"|overall_soundscape|non_diegetic_music)[ \t*`]*:[ \t*]*",
     re.IGNORECASE | re.MULTILINE,
 )
@@ -227,17 +257,19 @@ def build_prompts(shared: Dict[str, str], stretches: List[str], share: float) ->
              for name in ("subject_definitions", "summary", "retention_analysis")
              if shared.get(name)]
     look = " ".join(shared[name] for name in ("people", "place", "camera") if shared.get(name))
-    name = "detailed_description" if shared.get("subject_definitions") else (
-        "integrated_multimodal_description")
+    # With references H3 has the style before the shot, and without them in it.
+    referenced = bool(shared.get("subject_definitions"))
+    name = "detailed_description" if referenced else "integrated_multimodal_description"
+    style = shared.get("style", "")
     # Sound and music written after a stretch all the same belong to no segment.
     stretches = [_SHOT_ONE.sub("", _SECTION.split(one, maxsplit=1)[0], count=1).strip()
                  for one in stretches]
     prompts = []
     for index, stretch in enumerate(stretches):
-        shot = ["[Shot 1]", look, stretch]
-        if index:
-            shot[1:1] = ["The shot is already running."]
-            shot[3:3] = [last_moment(stretches[index - 1], share)]
+        before = last_moment(stretches[index - 1], share) if index else ""
+        running = "The shot is already running." if index else ""
+        shot = ([style, "[Shot 1]", running, look, before, stretch] if referenced else
+                ["[Shot 1]", style, running, look, before, stretch])
         sound = ([f"overall_soundscape: {shared['overall_soundscape']}"]
                  if shared.get("overall_soundscape") else [])
         prompts.append("\n\n".join([
@@ -406,9 +438,10 @@ _SIZE_MODES = {
 
 def brief(system: str, timing: Timing, references: List[Dict[str, Any]]) -> Tuple[str, str]:
     """The instructions for this many segments, and the facts that go with the idea."""
+    system = current_system(system)
     if timing.count > 1:
         system += "\n\n" + SEGMENT_RULES.format(
-            count=timing.count, shared=SHARED,
+            count=timing.count, shared=SHARED, about=SEGMENT_ABOUT if references else "",
             dividers="\n".join(divider(index) for index in range(1, timing.count + 1)))
     return system.strip(), f"{timing.timetable()}\n\n{_list_references(references)}"
 

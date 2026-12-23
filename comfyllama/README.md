@@ -308,13 +308,14 @@ of them, and the numbers agree; empty and switched-off slots are skipped on
 both sides.
 
 **The system prompt** says how to write for H3: MiniMax's six sections, shots
-with their times, and what each kind of label is for. It asks for long prompts,
-600 to 700 words each, and for footage that looks unstaged: people busy with
-what they do, at normal speed, with small unplanned things in between. Unless
-your idea asks for it, nobody looks at or reacts to the camera, nobody speaks,
-and there is no music. It is on the node to change. The rules about segments
-and dividers are added after it. A node placed earlier keeps the text it was
-saved with; add a new one to get the current default.
+with their times, what each kind of label is for, and H3's own words for camera
+movements. It has the LLM write only what is there and never what is not, as H3
+has no negative prompt. It asks for 400 to 500 words, and for footage that looks
+unstaged: people busy with what they do, at normal speed, with small unplanned
+things in between. Unless your idea asks for it, nobody looks at or reacts to
+the camera, nobody speaks, and there is no music. It is on the node to change.
+The rules about segments and dividers are added after it. A workflow that still
+holds an earlier default uses the current one; a text you changed is left alone.
 
 `max_tokens` is 32,768 for the whole answer, thinking included. It has to fit
 in the server's context together with the references. An answer that runs out is

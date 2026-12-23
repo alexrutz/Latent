@@ -119,6 +119,10 @@ test.describe('a chat about a video', () => {
       'She walks up to the door. Her hand lifts the key, and stops.',
     );
     await page.screenshot({ path: 'test-results/92-video-text.png' });
+    await sheet.getByRole('button', { name: 'The prompts H3 gets' }).click();
+    await expect(sheet.getByText(/Prompt 2 of 2/)).toBeVisible();
+    await expect(sheet.getByRole('textbox', { name: 'Segment 1' })).toHaveCount(0);
+    await sheet.getByRole('button', { name: 'Back to the text' }).click();
     await sheet.getByRole('button', { name: 'What the last change did' }).click();
     await expect(sheet.getByText('Nothing changed here.')).toHaveCount(2);
     await sheet.getByRole('button', { name: 'Edit it' }).click();
